@@ -31,7 +31,7 @@ Si la première connexion a lieu après une partie en mode invité, la collectio
 
 1. Crée un compte sur https://supabase.com, puis **New project** (la région Europe convient très bien).
 2. Dans **SQL Editor → New query**, colle le contenu de [`supabase/schema.sql`](supabase/schema.sql) puis clique **Run**. Ça crée la table `card_progress` ; chaque joueur ne peut lire et modifier que sa propre ligne.
-3. Dans **Authentication → Providers → Discord**, active le fournisseur. Copie l'adresse **Callback URL** affichée (`https://xxxx.supabase.co/auth/v1/callback`).
+3. Dans **Authentication → Sign In / Providers** (section *Configuration*), ouvre **Discord** et active « Enable Sign in with Discord ». Copie l'adresse **Callback URL** affichée (`https://xxxx.supabase.co/auth/v1/callback`).
 
 ### 3. Créer l'application Discord
 
@@ -40,7 +40,7 @@ Si la première connexion a lieu après une partie en mode invité, la collectio
    - copie le **Client ID** ;
    - clique **Reset Secret** et copie le **Client Secret** ;
    - dans **Redirects**, ajoute la *Callback URL* de Supabase (étape 2.3) et enregistre.
-3. Retourne dans Supabase → **Authentication → Providers → Discord** : colle le Client ID et le Client Secret, puis **Save**.
+3. Retourne dans Supabase → **Authentication → Sign In / Providers → Discord** : colle le Client ID et le Client Secret, puis **Save**.
 
 ### 4. Autoriser l'adresse du site dans Supabase
 
