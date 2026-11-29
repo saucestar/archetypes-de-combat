@@ -1,0 +1,19 @@
+{
+  "name": "Archétypes de Combat",
+  "short_name": "Archétypes",
+  "description": "Archétypes, frame data, guides, tier lists et mini-jeux pour Melee, Ultimate, SF6, Strive et Tekken 8.",
+  "lang": "fr",
+  "start_url": "./#accueil",
+  "scope": "./",
+  "id": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d0e14",
+  "theme_color": "#0d0e14",
+  "categories": ["games", "education", "sports"],
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "assets/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

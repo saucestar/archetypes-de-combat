@@ -8,6 +8,26 @@ Site de fan (en français) sur les archétypes des jeux de combat. Il couvre 224
 
 C'est un site statique : `index.html` et les dossiers `assets/` et `data/`. Il n'y a ni build ni dépendance à installer.
 
+## App iPhone (web app)
+
+Le site est une **web app installable** : manifeste, icônes, service worker et mode hors ligne.
+
+**Installer sur iPhone :**
+
+1. Mets le site en ligne (voir « Mise en ligne » plus bas). Il doit être servi en HTTPS : GitHub Pages le fait.
+2. Ouvre l'adresse dans **Safari**, touche **Partager** puis **Sur l'écran d'accueil**. Une bulle l'explique aussi aux visiteurs sur iPhone.
+3. L'app s'ouvre en plein écran avec son icône, sans barre Safari.
+
+**Hors ligne :**
+
+- Ce qui a déjà été consulté reste disponible sans connexion.
+- Sur l'accueil, le bouton « Rendre l'app disponible hors ligne » télécharge en une fois environ 58 Mo : portraits, frame data, guides, miniatures et joueurs.
+- Ne marchent pas sans connexion : les vidéos YouTube, les animations de hitbox (environ 100 Mo, non préchargées) et la sauvegarde des cartes.
+
+**Mettre à jour l'app :** change `VERSION` dans `sw.js` (par exemple `ac-v2`) à chaque mise en ligne d'une nouvelle version. Les téléphones récupèrent alors les nouveaux fichiers.
+
+**Limite connue :** sur iPhone, la connexion Discord ouvre une fenêtre Safari. Si la session ne revient pas dans l'app après connexion, connecte-toi depuis Safari ; la collection est la même puisqu'elle est stockée sur ton compte. À vérifier sur un vrai iPhone une fois le site en ligne.
+
 ## Le jeu de cartes et la connexion Discord
 
 L'onglet **Cartes** est un jeu de collection : boosters, 6 raretés, album et revente des doublons.
@@ -83,6 +103,7 @@ Ouvre ensuite http://localhost:8000/. La connexion Discord ne fonctionne en loca
 |---|---|
 | `index.html` | toute l'application (HTML, CSS, JS) |
 | `config.js` | configuration Supabase (à remplir) |
+| `manifest.webmanifest`, `sw.js`, `assets/icons/` | web app iPhone : manifeste, service worker (hors ligne), icônes |
 | `assets/` | portraits, illustrations de coups, miniatures, animations, polices, `three.min.js`, `supabase.min.js` |
 | `data/` | roster, frame data (`fd-*.json`), guides (`guide-*.json`) |
 | `supabase/schema.sql` | table et règles de sécurité pour la sauvegarde |
