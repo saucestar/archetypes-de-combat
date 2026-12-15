@@ -1,0 +1,85 @@
+// Tests du Worker (sans Discord ni Cloudflare) : node worker/test.mjs
+import fs from "node:fs";
+import { buildBrain, answer, respond, smalltalk, ratio, closeMatches, toMessage } from "./amano-worker.js";
+const D = new URL("./data/", import.meta.url);
+const B = buildBrain(JSON.parse(fs.readFileSync(new URL("core.json", D))));
+const load = async id => JSON.parse(fs.readFileSync(new URL(`c/${id}.json`, D)));
+const FAILS = [];
+// valeurs de référence calculées avec difflib (Python) : ratio("marht","marth"), ratio("abcabc","bcab"), ratio("jouer","joker")
+for (const [x, y, want] of [["marht", "marth", 0.8], ["abcabc", "bcab", 0.8], ["jouer", "joker", 0.8], ["neutrall", "neutral", 14 / 15]]) {
+  const got = ratio(x, y); if (Math.abs(got - want) > 1e-9) FAILS.push(`ratio ${x}/${y}=${got}`);
+}
+if (JSON.stringify(closeMatches("marht", ["marth", "mario", "martha", "mart", "roy", "march"], 3, 0.6)) !== JSON.stringify(["mart", "marth", "march"])) FAILS.push("closeMatches");
+console.log(FAILS.length ? "ÉCHEC calcul de ressemblance" : "OK   calcul de ressemblance identique à Python");
+
+async function check(q, ok, ctx = null, now = 0) {
+  const r = await answer(B, load, q, ctx, now);
+  const t = [r.title, r.text, ...r.fields.map(([k, v]) => k + " " + v), ...r.choices.map(c => c.label)].join(" ");
+  const good = ok(r, t);
+  if (!good) FAILS.push(q);
+  console.log((good ? "OK   " : "ÉCHEC"), q, "→", (r.title || r.text).slice(0, 60).replace(/\n/g, " "));
+  if (!good) console.log("      ", t.slice(0, 260).replace(/\n/g, " "));
+  return r;
+}
+const has = (...w) => (r, t) => w.every(x => t.toLowerCase().includes(x.toLowerCase()));
+const menu = (...w) => r => r.choices.length && w.every(x => r.choices.some(c => c.label.toLowerCase().includes(x.toLowerCase())));
+await check("trouve la frame data du 5MP de Ryu sur SF6", has("5MP", "Startup", "-1"));
+await check("nair de fox melee", has("Nair", "Startup"));
+await check("fsmash de mario ultimate", has("Forward Smash", "Shield adv"));
+await check("df1 de jin tekken", has("df+1", "i13"));
+await check("ramlethal 2S", has("2S", "Startup"));
+await check("up b de marth ultimate", has("Up B"));
+await check("le 2HP de ryu sf6 est safe ?", has("punissable"));
+await check("le 5LP de ryu sf6 est safe ?", has("safe"));
+await check("coups punissables de ken sf6", has("punissables"));
+await check("ryu", menu("SF6", "Ultimate"));
+await check("marht melee", has("Marth"));
+await check("kazuya", menu("Tekken", "Ultimate"));
+let r = await check("5MP de Ryu SF6", has("5MP"));
+let ctx = { char: r.char, t: 0 };
+await check("et son 2MK ?", has("2MK"), ctx, 10);
+await check("et ses combos ?", has("Combos de **Ryu**"), ctx, 20);
+await check("et sur Ultimate ?", has("Ryu", "Ultimate"), ctx, 30);
+await check("et son 2MK ?", (r, t) => !t.includes("2MK"), ctx, 9999);
+const ctx2 = { char: "s-ryu", t: 0 };
+await check("c'est quoi un frame trap", has("Frame trap"), ctx2, 5);
+await check("par quel perso commencer", has("Polyvalent"), ctx2, 5);
+await check("tier list strive", has("Tier list Strive"), ctx2, 5);
+await check("combos de sol strive", has("Combos de **Sol"));
+await check("tutos de jin tekken", has("youtube.com"));
+await check("comment jouer giovanna strive", has("Points forts"));
+await check("meilleurs joueurs de puff melee", has("Hungrybox"));
+await check("poids de bowser ultimate", has("Poids"));
+await check("persos comme ryu sf6", has("Polyvalent", "Ken"));
+await check("Steve est où dans la tier list ultimate ?", has("S+", "#1"));
+await check("fox ou falco sur melee ?", has("Fox vs Falco", "Contre"));
+await check("ryu vs zangief sf6", has("Contre Zangief"));
+await check("c'est quoi un frame trap", has("Frame trap", "counter"));
+await check("c'est quoi l'okizeme", has("Okizeme"));
+await check("whiff punish ça veut dire quoi", has("Whiff punish"));
+await check("c'est quoi le neutrall", has("Neutral"));
+await check("différence entre safe jump et meaty", has("Safe jump", "Meaty"));
+await check("quels persos rushdown sur tekken", has("Rushdown", "Tekken 8", "contrer"));
+await check("comment jouer contre un zoner", has("Zoner", "contrer"));
+await check("tier list sf6", has("Tier list SF6", "Sagat"));
+await check("meilleurs grapplers sur sf6", has("Grappler"));
+await check("quel perso pour débuter sur sf6", has("Polyvalent", "SF6"));
+await check("jsuis perdu je sais pas quoi jouer", has("Polyvalent"));
+await check("un perso au hasard sur strive", has("hasard", "Strive"));
+await check("iron man", has("Iron Man"));
+await check("aide", has("Exemples"));
+await check("un truc qui saute partout avec des projectiles", r => r.choices.length && !r.confident);
+for (const [q, w] of [["salut", "Amano"], ["merci !", "!"], ["t'es trop mignonne", "Amano"], ["t'es qui ?", "idol"]]) {
+  const s = smalltalk(q); const good = !!s && s.text.includes(w); if (!good) FAILS.push(q);
+  console.log(good ? "OK   " : "ÉCHEC", q, "→", s?.text.slice(0, 50));
+}
+r = await respond(B, load, "5MP de Ryu SF6");
+const msg = toMessage({}, r, "111", "Alice");
+const good = msg.embeds[0].fields[0].name === "Startup" && msg.components.at(-1).components[0].url.endsWith("#c-s-ryu") && r.text.includes("-1");
+console.log(good ? "OK   " : "ÉCHEC", "message Discord (embed, bouton de lien, voix d'Amano)"); if (!good) FAILS.push("toMessage");
+r = await respond(B, load, "ryu");
+const sel = toMessage({}, r, "111", "Alice").components[0].components[0];
+const g2 = sel.type === 3 && sel.custom_id === "pick:111" && sel.options.length === 2;
+console.log(g2 ? "OK   " : "ÉCHEC", "menu réservé à l'auteur (custom_id pick:111)"); if (!g2) FAILS.push("menu");
+console.log(`\n${FAILS.length} échec(s)` + (FAILS.length ? " : " + FAILS.join(" | ") : ""));
+process.exit(FAILS.length ? 1 : 0);

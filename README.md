@@ -5,7 +5,7 @@ Site de fan (en français) sur les archétypes des jeux de combat. Il couvre 224
 - frame data, guides, combos, vidéos, joueurs ;
 - lexique de la FGC ;
 - mini-jeux : Iron Man Randomizer (une roulette tire vos persos pour un set) ;
-- bot Discord « Amano » (dossier `bot/`).
+- bot Discord « Amano » : version Cloudflare Workers gratuite et sans serveur, avec la commande `/amano` (dossier `worker/`), ou version serveur, qui réagit au mot « Amano » (dossier `bot/`).
 
 C'est un site statique : `index.html` et les dossiers `assets/` et `data/`. Il n'y a ni build ni dépendance à installer.
 

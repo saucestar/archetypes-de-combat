@@ -1,0 +1,15 @@
+# Pour déployer depuis un ordinateur avec Wrangler (facultatif : le tableau de bord Cloudflare suffit).
+#   npx wrangler deploy
+#   npx wrangler secret put DISCORD_TOKEN
+name = "amano"
+main = "amano-worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+DISCORD_APP_ID = ""        # Application ID (portail développeur Discord → General Information)
+DISCORD_PUBLIC_KEY = ""    # Public Key (même page)
+
+# Mémoire de conversation (facultatif) : crée un espace KV et mets son id ici.
+# [[kv_namespaces]]
+# binding = "AMANO_CTX"
+# id = ""

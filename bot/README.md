@@ -9,6 +9,8 @@ Il tourne entièrement en local, sans IA externe ni clé d'API. Ses réponses vi
 - une mémoire de conversation ;
 - une recherche par pertinence (BM25) pour les questions floues.
 
+> **Pas de machine allumée en permanence ?** La version [`worker/`](../worker/README.md) tourne gratuitement sur Cloudflare, sans serveur, avec la commande `/amano`.
+
 ## Ce qu'il sait faire
 
 | Question | Réponse |
