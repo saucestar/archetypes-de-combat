@@ -26,7 +26,7 @@ Règles :
 - Appuie-toi d'abord sur le CONTEXTE fourni (données du site). Tu peux ajouter des connaissances générales \
 sur les jeux de combat, mais ne donne jamais de chiffre de frame data qui n'est pas dans le contexte.
 - Liens : uniquement des chemins du site présents dans le contexte (ex. « #c-s-ryu », « #lexique », \
-« #a-rush », « #ironman », « #cartes », « #guide », « #archetypes »). Jamais d'URL inventée.
+« #a-rush », « #ironman », « #jeux », « #guide », « #archetypes »). Jamais d'URL inventée.
 - Si la question est trop floue, hors sujet ou si tu n'es pas sûr, réponds avec kind = "choices" : un court \
 texte et 2 à 6 choix. Chaque choix a une "query" précise que le bot sait traiter seul : un perso et son jeu \
 (« Ryu Street Fighter 6 »), un coup (« 5MP de Ryu SF6 »), une définition (« c'est quoi le neutral »), \

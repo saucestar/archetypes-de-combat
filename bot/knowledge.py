@@ -282,7 +282,6 @@ INTENTS = {
     "define": ["c est quoi", "cest quoi", "definition", "veut dire", "signifie", "ca veut dire", "explique", "qu est ce"],
     "random": ["au hasard", "random", "aleatoire", "quel perso jouer", "perso au pif"],
     "ironman": ["iron man", "ironman", "randomizer"],
-    "cards": ["cartes", "booster", "collection"],
     "site": ["site", "lien", "url"],
 }
 
@@ -374,8 +373,6 @@ def answer(question: str) -> Reply:
         return help_reply()
     if "ironman" in it:
         return Reply("Iron Man Randomizer", "Choisis un format (BO3, BO5, FT3 à FT10) et un jeu : une roulette tire le perso de chaque joueur à chaque partie.", links=[("Lancer un set", "#ironman")])
-    if "cards" in it and not find_chars(q, games):
-        return Reply("Jeu de cartes", "Ouvre des boosters et collectionne les 378 cartes (persos, archétypes, lexique).", links=[("Jouer", "#cartes")])
 
     chars = find_chars(q, games or None)
     if len(chars) == 1:

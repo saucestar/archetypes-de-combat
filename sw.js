@@ -2,10 +2,10 @@
    - pages : réseau d'abord, copie en cache si pas de connexion ;
    - données (data/*.json) : cache tout de suite, puis mise à jour en arrière-plan ;
    - images, polices, scripts : cache d'abord (ils sont versionnés par ?v=).
-   Les appels à Supabase (autre domaine) ne passent jamais par le cache. */
-const VERSION = "ac-v1";
-const CORE = ["./", "index.html", "config.js", "manifest.webmanifest",
-  "assets/js/supabase.min.js", "assets/js/three.min.js", "data/roster.json",
+   Les requêtes vers d'autres domaines ne passent jamais par le cache. */
+const VERSION = "ac-v2";
+const CORE = ["./", "index.html", "manifest.webmanifest",
+  "assets/js/three.min.js", "data/roster.json",
   "assets/icons/apple-touch-icon.png", "assets/icons/icon-192.png", "favicon.png"];
 
 self.addEventListener("install", e => {
@@ -34,7 +34,7 @@ self.addEventListener("fetch", e => {
       .catch(() => caches.match("index.html")));
     return;
   }
-  if (url.pathname.includes("/data/") || url.pathname.endsWith("config.js")) {
+  if (url.pathname.includes("/data/")) {
     e.respondWith(caches.match(req).then(hit => {
       const net = fetch(req).then(r => put(req, r)).catch(() => hit);
       return hit || net;
