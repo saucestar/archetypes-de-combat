@@ -760,11 +760,29 @@ const COMMAND = [{
 async function setupCommand(env) {
   const text = t => new Response(t, { headers: { "content-type": "text/plain; charset=utf-8" } });
   if (!env.DISCORD_TOKEN || !env.DISCORD_APP_ID) return text("Il manque DISCORD_TOKEN (secret) ou DISCORD_APP_ID dans les variables du Worker.");
-  const r = await fetch(`https://discord.com/api/v10/applications/${env.DISCORD_APP_ID}/commands`, {
-    method: "PUT", headers: { "content-type": "application/json", authorization: `Bot ${env.DISCORD_TOKEN}` }, body: JSON.stringify(COMMAND),
-  });
-  return r.ok ? text("✅ Commande /amano enregistrée ! Elle peut mettre quelques minutes à apparaître sur Discord. (ﾉ◕ヮ◕)ﾉ*:･ﾟ✧")
-              : text(`❌ Discord a refusé (${r.status}) : ${(await r.text()).slice(0, 300)}`);
+  const api = (path, method = "GET", body) => fetch("https://discord.com/api/v10" + path, {
+    method, headers: { "content-type": "application/json", authorization: `Bot ${String(env.DISCORD_TOKEN).trim()}` }, body: body && JSON.stringify(body) });
+  const me = await api("/users/@me");
+  if (!me.ok) return text(`❌ Le jeton DISCORD_TOKEN est refusé par Discord (${me.status}). Refais « Reset Token » dans l'onglet Bot et remplace le secret.`);
+  const bot = await me.json();
+  if (bot.id !== String(env.DISCORD_APP_ID).trim())
+    return text(`❌ Le jeton appartient au bot ${bot.username} (${bot.id}), mais DISCORD_APP_ID vaut ${env.DISCORD_APP_ID}. Les deux doivent venir de la même application.`);
+  const gr = await api("/users/@me/guilds");
+  const guilds = gr.ok ? await gr.json() : [];
+  const lines = [`Bot : ${bot.username}`];
+  if (!guilds.length) {
+    lines.push("", "❌ Amano n'est sur aucun serveur. Invite-le : portail développeur → OAuth2 → URL Generator → coche « bot » et « applications.commands », ouvre l'URL et choisis ton serveur. Puis rouvre cette page.");
+    return text(lines.join("\n"));
+  }
+  let ok = 0;
+  for (const g of guilds.slice(0, 20)) {          // commande par serveur : visible immédiatement
+    const r = await api(`/applications/${env.DISCORD_APP_ID}/guilds/${g.id}/commands`, "PUT", COMMAND);
+    lines.push(r.ok ? `✅ /amano installé sur « ${g.name} »` : `❌ « ${g.name} » : refusé (${r.status}) ${r.status === 403 ? "— réinvite Amano avec « applications.commands » coché" : (await r.text()).slice(0, 150)}`);
+    if (r.ok) ok++;
+  }
+  if (ok) await api(`/applications/${env.DISCORD_APP_ID}/commands`, "PUT", []);   // évite un doublon avec la commande globale
+  lines.push("", ok ? "Tape / dans un salon du serveur : /amano doit apparaître tout de suite. Sinon, quitte et rouvre Discord. (ﾉ◕ヮ◕)ﾉ*:･ﾟ✧" : "Aucune installation n'a réussi : voir les messages ci-dessus.");
+  return text(lines.join("\n"));
 }
 
 export default {

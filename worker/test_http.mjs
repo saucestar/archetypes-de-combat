@@ -40,15 +40,26 @@ const before = patches.length;
 console.log("Alice clique :", j.type, "(mise à jour) ->", patches.length > before ? patches.at(-1).embeds[0].title : "rien");
 [s, j] = await call({ type: 2, token: "tok", member: { user: alice }, data: { name: "amano", options: [] } });
 console.log("/amano sans question :", patches.at(-1).embeds[0].description.slice(0, 80).replace(/\n/g, " "));
-// page /setup : enregistre la commande avec le jeton du bot
+// page /setup : enregistre la commande sur chaque serveur du bot
 const calls = [];
 const prevFetch = globalThis.fetch;
-globalThis.fetch = async (url, init = {}) => { if (String(url).includes("/applications/999/commands")) { calls.push([init.method, init.headers.authorization, JSON.parse(init.body)[0].name]); return new Response("[]"); } return prevFetch(url, init); };
+let guildsReply = [{ id: "g1", name: "Archétypes de Combat" }];
+globalThis.fetch = async (url, init = {}) => {
+  url = String(url);
+  if (url.endsWith("/users/@me")) return new Response(JSON.stringify({ id: "999", username: "Amano" }));
+  if (url.endsWith("/users/@me/guilds")) return new Response(JSON.stringify(guildsReply));
+  if (url.includes("/applications/999/")) { calls.push([init.method, url.split("/applications/999")[1], JSON.parse(init.body).length]); return new Response("[]"); }
+  return prevFetch(url, init);
+};
 let res = await worker.fetch(new Request("https://amano.workers.dev/setup"), { ...env, DISCORD_TOKEN: "tokentest" }, { waitUntil() {} });
-console.log("/setup :", (await res.text()).slice(0, 40), "|", JSON.stringify(calls[0]));
+console.log("/setup :\n" + await res.text() + "\n  appels : " + JSON.stringify(calls));
+guildsReply = [];
+res = await worker.fetch(new Request("https://amano.workers.dev/setup"), { ...env, DISCORD_TOKEN: "tokentest" }, { waitUntil() {} });
+console.log("/setup sans serveur :", (await res.text()).split("\n")[2].slice(0, 60));
+res = await worker.fetch(new Request("https://amano.workers.dev/setup"), { ...env, DISCORD_TOKEN: "tokentest", DISCORD_APP_ID: "123" }, { waitUntil() {} });
+console.log("/setup mauvais APP_ID :", (await res.text()).slice(0, 80));
 res = await worker.fetch(new Request("https://amano.workers.dev/setup"), env, { waitUntil() {} });
 console.log("/setup sans jeton :", (await res.text()).slice(0, 60));
-
 res = await worker.fetch(new Request("https://amano.workers.dev/"), env, { waitUntil() {} });
 console.log("diagnostic :\n" + await res.text());
 res = await worker.fetch(new Request("https://amano.workers.dev/"), { DISCORD_PUBLIC_KEY: " " + pub + "\n" }, { waitUntil() {} });
