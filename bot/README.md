@@ -2,19 +2,32 @@
 
 Amano répond dès qu'un message contient « Amano », ou quand on le mentionne.
 
+Il tourne entièrement en local, sans IA externe ni clé d'API. Ses réponses viennent des données du site, et il comprend les questions grâce à :
+
+- la reconnaissance des noms de persos, des surnoms et des notations de coups ;
+- la détection de l'intention de la question ;
+- une mémoire de conversation ;
+- une recherche par pertinence (BM25) pour les questions floues.
+
 ## Ce qu'il sait faire
 
 | Question | Réponse |
 |---|---|
-| « Amano, frame data du 5MP de Ryu sur SF6 » | les chiffres du coup, avec un lien vers la fiche |
-| « Amano, nair de Fox sur Melee » | idem, avec la notation Smash (nair, fsmash, up b…) |
+| « Amano, frame data du 5MP de Ryu sur SF6 » | les chiffres du coup, s'il est safe ou punissable, et le lien vers la fiche |
+| … puis « et son 2MK ? », « et ses combos ? », « et sur Ultimate ? » | il se souvient du perso, pendant 10 minutes, pour chaque membre et chaque salon |
+| « Amano, le f-smash de Mario sur Ultimate est safe ? » | le verdict, d'après l'avantage au bouclier ou en garde |
+| « Amano, coups punissables de Ken » | ses coups les plus risqués en garde |
+| « Amano, combos de Sol sur Strive » / « tutos de Jin » | les combos du plus simple au plus dur, et les vidéos YouTube de la fiche |
+| « Amano, comment jouer Giovanna » | son style, ses points forts et faibles, ses coups rapides, le guide du wiki |
+| « Amano, Fox ou Falco sur Melee ? » | une comparaison (tier, vitesse, style) et comment jouer contre chacun |
+| « Amano, comment jouer contre un zoner ? » | les conseils contre cet archétype, et ses persos |
+| « Amano, par quel perso commencer sur SF6 ? » | des persos simples pour apprendre, triés par tier list |
+| « Amano, persos comme Ryu » | les persos du même archétype, dans chaque jeu |
+| « Amano, poids de Bowser sur Ultimate » | les stats du perso |
+| « Amano, c'est quoi l'okizeme ? » / « différence entre safe jump et meaty » | les définitions du lexique, fautes de frappe comprises |
+| « Amano, tier list SF6 » / « meilleurs grapplers sur SF6 » | le classement, filtrable par archétype |
 | « Amano, Ryu » | Ryu existe dans deux jeux : il demande lequel avec un menu |
-| « Amano, c'est quoi l'okizeme ? » | la définition du lexique |
-| « Amano, persos rushdown sur Tekken » | l'archétype et la liste des persos |
-| « Amano, tier list SF6 », « Amano, Steve dans la tier list » | le classement et sa source |
-| « Amano, meilleurs joueurs de Puff sur Melee » | les top players du perso |
-| « Amano, un perso au hasard sur Strive » | un tirage au sort |
-| Question floue | Claude répond à partir des données du site, sinon Amano propose un menu de choix |
+| Question floue | un menu des sujets les plus proches |
 
 **Menus de choix** : seul l'auteur de la question peut s'en servir. Les autres reçoivent un message visible d'eux seuls. Les menus expirent au bout de 5 minutes.
 
@@ -38,11 +51,8 @@ Amano répond dès qu'un message contient « Amano », ou quand on le mentionne.
    python3 bot.py              # le bot répond tant que cette commande tourne
    ```
 
-4. **Questions vagues avec Claude** (facultatif) :
-   - crée une clé sur https://platform.claude.com et mets-la dans `ANTHROPIC_API_KEY` ;
-   - chaque question floue coûte un appel à l'API (modèle Claude Opus 5.5, effort bas) ;
-   - sans clé, le bot marche quand même et propose directement un menu de choix ;
-   - `AMANO_LLM=0` coupe Claude même si une clé est présente.
+
+**Tests** : `python3 test_amano.py` vérifie une quarantaine de questions types, sans Discord.
 
 ## Le faire tourner en continu
 

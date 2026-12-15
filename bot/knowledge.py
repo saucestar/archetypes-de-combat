@@ -2,7 +2,8 @@
 
 Tout vient des fichiers du site : data/roster.json, data/fd-*.json, data/guide-*.json
 et bot/site_data.json (exporté de index.html par export_data.js).
-`answer(question)` renvoie une Reply : une réponse, ou un menu de choix quand la question est ambiguë.
+`answer(question, ctx)` renvoie une Reply : une réponse, ou un menu de choix quand la question est ambiguë.
+Aucune IA externe : correspondances de noms, intentions, mémoire de conversation et recherche BM25.
 """
 from __future__ import annotations
 
@@ -117,27 +118,25 @@ def find_games(q: str) -> list[str]:
 
 
 def find_chars(q: str, games: list[str] | None = None) -> list[dict]:
-    """Persos cités dans la question (correspondance exacte, puis fautes de frappe)."""
-    hits: dict[str, int] = {}
+    """Persos cités dans la question (plusieurs possibles : « Fox ou Falco »), fautes de frappe comprises."""
+    spans: list[tuple[int, int, str]] = []
     for k, cid in _CHAR_KEYS:
         if games and cid[0] not in games:
             continue
-        if has_phrase(q, k):
-            hits[cid] = max(hits.get(cid, 0), len(k))
-    if not hits:  # fautes de frappe (les mots courants sont ignorés : « jouer » n'est pas « Joker ») : on compare chaque mot (ou paire de mots) aux noms connus
+        for m in re.finditer(rf"(?<![a-z0-9]){re.escape(k)}(?![a-z0-9])", q):
+            spans.append((m.start(), m.end(), cid))
+    # « dr mario » cache « mario » : on retire une correspondance incluse dans une plus longue
+    keep = [x for x in spans if not any(o[0] <= x[0] and x[1] <= o[1] and (o[1] - o[0]) > (x[1] - x[0]) for o in spans)]
+    hits = sorted({cid for _, _, cid in keep}, key=lambda cid: min(a for a, _, c in keep if c == cid))
+    if not hits:  # fautes de frappe (les mots courants sont ignorés : « jouer » n'est pas « Joker »)
         words = [w for w in q.split() if w not in _STOP and len(w) > 2]
         grams = words + [a + b for a, b in zip(words, words[1:])]
         for w in grams:
             for k in difflib.get_close_matches(w, [k.replace(" ", "") for k in _ALL_KEYS], n=3, cutoff=0.78):
                 for kk, cid in _CHAR_KEYS:
-                    if kk.replace(" ", "") == k and (not games or cid[0] in games):
-                        hits[cid] = max(hits.get(cid, 0), len(k) - 1)
-    if not hits:
-        return []
-    best = max(hits.values())
-    # garde les correspondances les plus longues (« dr mario » plutôt que « mario »)
-    keep = [cid for cid, n in hits.items() if n >= best - 0]
-    return [BYID[cid] for cid in sorted(keep)]
+                    if kk.replace(" ", "") == k and (not games or cid[0] in games) and cid not in hits:
+                        hits.append(cid)
+    return [BYID[cid] for cid in hits]
 
 
 # ------------------------------------------------------------------ coups
@@ -265,24 +264,54 @@ class Reply:
     title: str = ""
     text: str = ""
     fields: list[tuple[str, str]] = field(default_factory=list)
-    links: list[tuple[str, str]] = field(default_factory=list)   # (libellé, chemin sur le site, ex. "#c-s-ryu")
+    links: list[tuple[str, str]] = field(default_factory=list)   # (libellé, chemin sur le site « #… » ou URL https)
     color: int = 0xF2C14E
     thumb: str | None = None            # chemin d'image sur le site (assets/…)
     choices: list[Choice] = field(default_factory=list)
     choices_prompt: str = ""
     confident: bool = True
+    char: str | None = None             # perso dont parle la réponse (mémoire de conversation)
+
+
+@dataclass
+class Ctx:
+    """Mémoire courte d'une conversation (par membre et par salon) : permet « et son 2MK ? »."""
+    char: str | None = None
+    t: float = 0.0
 
 
 INTENTS = {
-    "frame": ["frame", "framedata", "startup", "on block", "onblock", "on hit", "safe", "punish", "plus", "frames", "active", "recovery", "degats", "hitbox"],
-    "fast": ["plus rapide", "fastest", "rapide"],
-    "tier": ["tier", "tierlist", "tier list", "classement", "rang", "meilleur perso", "fort", "top tier", "nul", "broken"],
-    "guide": ["guide", "jouer", "comment jouer", "gameplan", "conseil", "conseils", "apprendre", "debuter", "combo", "combos", "strategie"],
-    "players": ["joueur", "joueurs", "pro", "pros", "top player", "qui joue", "main"],
-    "define": ["c est quoi", "cest quoi", "definition", "veut dire", "signifie", "ca veut dire", "explique", "qu est ce"],
-    "random": ["au hasard", "random", "aleatoire", "quel perso jouer", "perso au pif"],
+    "frame": ["frame", "framedata", "startup", "on block", "onblock", "on hit", "frames", "active", "recovery", "degats", "hitbox", "donnees"],
+    "fast": ["plus rapide", "plus rapides", "fastest", "le plus vite", "coup rapide"],
+    "safe": ["safe", "punissable", "punishable", "unsafe", "punir", "punish", "risque", "safe en garde", "safe on block"],
+    "tier": ["tier", "tierlist", "tier list", "classement", "rang", "meilleur perso", "meilleurs persos", "top tier", "broken", "le plus fort", "les plus forts", "fort", "nul", "meilleur", "meilleurs", "meilleure", "meilleures"],
+    "guide": ["guide", "comment jouer", "gameplan", "conseil", "conseils", "apprendre", "strategie", "jouer"],
+    "combo": ["combo", "combos", "bnb", "bread and butter", "enchainement", "enchainements"],
+    "video": ["video", "videos", "tuto", "tutos", "tutoriel", "youtube", "vod", "regarder"],
+    "players": ["joueur", "joueurs", "pro", "pros", "top player", "top players", "qui joue", "mains"],
+    "stats": ["poids", "vitesse", "vitalite", "vie", "taille", "saut", "stats", "statistiques", "chute", "course", "marche", "dash"],
+    "similar": ["comme", "ressemble", "similaire", "similaires", "pareil", "equivalent", "si j aime", "proche de"],
+    "compare": ["vs", "contre", "versus", "ou", "entre", "compare", "comparer", "difference", "mieux que", "matchup", "mu"],
+    "beginner": ["debuter", "debutant", "debutants", "commencer", "quel perso", "quel personnage", "quoi jouer", "qui jouer", "premier perso", "noob", "nouveau", "facile", "simple"],
+    "define": ["c est quoi", "cest quoi", "definition", "definir", "veut dire", "signifie", "ca veut dire", "explique", "qu est ce", "quest ce", "kesako"],
+    "random": ["au hasard", "random", "aleatoire", "au pif", "tire un perso"],
     "ironman": ["iron man", "ironman", "randomizer"],
+    "help": ["aide", "help", "que sais tu", "tu sais faire", "commandes", "comment ca marche", "qui es tu"],
     "site": ["site", "lien", "url"],
+}
+FOLLOW = {"et", "son", "sa", "ses", "lui", "elle", "il", "aussi", "pareil", "meme"}
+PUN = {"s": 4, "g": 5, "t": 10, "u": 5}     # frames : en dessous de -PUN, le coup est punissable en garde
+
+VS_TIPS = {
+    "poly": "Pas de grosse faiblesse : joue tes forces et punis ses projectiles et ses anti-airs ratés.",
+    "rush": "Reste calme en défense, repère ses coups punissables en garde et casse son rythme avec tes coups rapides ; ne lui laisse pas enchaîner.",
+    "zone": "Avance pas à pas sans sauter n'importe comment, apprends à passer ses projectiles : une fois collé, il souffre.",
+    "grap": "Reste à mi-distance, respecte sa portée de chope, punis ses approches ; collé à lui, saute ou recule quand il veut choper.",
+    "foot": "Ne lance pas de coups dans le vide à sa portée : c'est lui qui veut te punir. Casse la distance ou punis-le à ton tour.",
+    "heavy": "Il est lent : harcèle-le, punis ses gros coups ratés, mais méfie-toi, il gagne vite sur une seule ouverture.",
+    "set": "Ne le laisse pas poser ses pièges, reste agressif et évite de tomber : son point fort, c'est l'attaque sur ton relevé.",
+    "pup": "Frappe le perso quand son compagnon est loin et méfie-toi des attaques des deux côtés à la fois.",
+    "stance": "Repère quel mode ou quelle posture est active et ses ouvertures ; attends la fin d'un install avant de prendre des risques.",
 }
 
 
@@ -290,14 +319,67 @@ def intents(q: str) -> set[str]:
     return {k for k, al in INTENTS.items() if any(has_phrase(q, norm(a)) for a in al)}
 
 
-def find_lex(q: str) -> list[list]:
+# ------------------------------------------------------------------ recherche par pertinence (questions floues)
+def _stem(w: str) -> str:
+    return w[:-1] if len(w) > 4 and w[-1] in "sx" else w
+
+
+def _toks(s: str) -> list[str]:
+    return [_stem(w) for w in norm(s).split() if w not in _STOP and len(w) > 1]
+
+
+_DOCS: list[tuple[str, str, list[str]]] = []   # (type, clé, mots)
+for c in ROSTER:
+    _DOCS.append(("char", c["id"], _toks(f"{c['n']} {c['id'][2:]} {c['w']} {ARCH[c['a']]['fr']} {GAMES[c['g']]['n']}")))
+for e in LEX:
+    _DOCS.append(("lex", e[0], _toks(f"{e[0]} {e[0]} {e[3] or ''} {e[2]}")))
+for a in ARCH.values():
+    _DOCS.append(("arch", a["id"], _toks(f"{a['fr']} {a['fr']} {a['en']} {a['desc']}")))
+_DF: dict[str, int] = {}
+for _, _, ws in _DOCS:
+    for w in set(ws):
+        _DF[w] = _DF.get(w, 0) + 1
+_AVG = sum(len(ws) for _, _, ws in _DOCS) / len(_DOCS)
+
+
+def search(q: str, n: int = 8) -> list[tuple[float, str, str]]:
+    """BM25 sur les persos, le lexique et les archétypes. Renvoie [(score, type, clé)]."""
+    import math
+    qs = set(_toks(q))
+    out = []
+    for typ, key, ws in _DOCS:
+        if not ws:
+            continue
+        s = 0.0
+        for w in qs:
+            tf = ws.count(w)
+            if tf:
+                idf = math.log(1 + (len(_DOCS) - _DF[w] + 0.5) / (_DF[w] + 0.5))
+                s += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * len(ws) / _AVG))
+        if s > 0:
+            out.append((s, typ, key))
+    out.sort(key=lambda x: -x[0])
+    return out[:n]
+
+
+# ------------------------------------------------------------------ lexique et archétypes
+def find_lex(q: str, fuzzy: bool = False) -> list[list]:
     hits = []
     for e in LEX:
         names = [e[0]] + [x.strip() for x in str(e[3] or "").split(",") if x.strip()]
         for n in names:
-            if has_phrase(q, norm(n)) and len(norm(n)) >= 2:
-                hits.append((len(norm(n)), e))
+            nn = norm(n)
+            if len(nn) >= 2 and nn not in _STOP and has_phrase(q, nn):
+                hits.append((len(nn), e))
                 break
+    if not hits and fuzzy:
+        words = [w for w in q.split() if w not in _STOP and len(w) > 3]
+        grams = words + [a + " " + b for a, b in zip(words, words[1:])]
+        for e in LEX:
+            for g_ in grams:
+                if difflib.SequenceMatcher(None, g_, norm(e[0])).ratio() >= 0.84:
+                    hits.append((len(e[0]) - 1, e))
+                    break
     hits.sort(key=lambda x: -x[0])
     return [e for _, e in hits]
 
@@ -306,44 +388,136 @@ def find_arch(q: str) -> list[dict]:
     out = []
     for a in ARCH.values():
         names = [a["fr"], a["en"], a["id"]] + a["fr"].split("/") + a["en"].replace("·", "/").split("/")
-        if any(has_phrase(q, norm(n)) for n in names if len(norm(n)) > 2):
+        if any(has_phrase(q, norm(n)) or has_phrase(q, norm(n) + "s") for n in names if len(norm(n)) > 2):
             out.append(a)
     return out
+
+
+def tier_rank(c: dict) -> int:
+    x = TIERS["c"].get(c["id"])
+    return x[1] if x else 999
+
+
+def lex_reply(e: list) -> Reply:
+    r = Reply(title=e[0], text=e[2], color=0x38C7FF, links=[("Lexique complet", "#lexique")])
+    if e[3]:
+        r.fields.append(("Aussi appelé", str(e[3])))
+    if e[4]:
+        r.fields.append(("Voir aussi", ", ".join(e[4][:6])))
+        r.choices = [Choice(f"C'est quoi : {t}"[:100], f"c'est quoi {t}") for t in e[4][:8]]
+        r.choices_prompt = "Voir une notion liée"
+    return r
+
+
+# ------------------------------------------------------------------ réponses sur un perso
+def _head(c: dict) -> Reply:
+    g = c["g"]
+    return Reply(title=f"{c['n']} · {GAMES[g]['n']}", color=int(GAMES[g]["c"].lstrip("#"), 16),
+                 thumb=f"assets/{c['id']}.webp", links=[(f"Fiche de {c['n']}", f"#c-{c['id']}")], char=c["id"])
+
+
+def safety(g: str, row: list[str]) -> str | None:
+    i = COLS[g]["adv"]
+    if i < 0 or i >= len(row) or num(row[i]) is None:
+        return None
+    v, p = num(row[i]), PUN.get(g, 5)
+    what = "au bouclier" if g == "u" else "en garde"
+    if v >= 0:
+        return f"**{row[i]}** {what} : c'est toi qui as l'avantage, l'adversaire doit respecter."
+    if v > -p:
+        return f"**{row[i]}** {what} : léger désavantage mais **safe**, rien de garanti ne le punit."
+    return f"**{row[i]}** {what} : **punissable**, un coup de {int(-v)}f ou moins le punit à coup sûr."
 
 
 def char_reply(c: dict, q: str, it: set[str]) -> Reply:
     g = c["g"]
     a = ARCH[c["a"]]
-    r = Reply(title=f"{c['n']} · {GAMES[g]['n']}", color=int(GAMES[g]["c"].lstrip("#"), 16), thumb=f"assets/{c['id']}.webp")
-    r.links = [(f"Fiche de {c['n']}", f"#c-{c['id']}")]
+    gd = guide(g).get(c["id"], {})
+    r = _head(c)
     moves = find_moves(c, q)
     if moves:
-        if len(moves) == 1:
-            row = moves[0]
-            r.title = f"{c['n']} · {move_label(g, row)}"
-            r.fields = move_fields(g, row)
-            r.text = f"Frame data de **{move_label(g, row)}** ({GAMES[g]['n']})."
-        else:
+        if len(moves) > 1:
             r.text = f"Plusieurs coups correspondent pour **{c['n']}**. Lequel ?"
             r.choices_prompt = "Choisis le coup"
-            r.choices = [Choice(move_label(g, m)[:100], f"{c['n']} {GAMES[g]['n']} {m[0]}", ", ".join(f"{k} {v}" for k, v in move_fields(g, m)[:3])[:100]) for m in moves]
+            r.choices = [Choice(move_label(g, m)[:100], f"{c['n']} {GAME_NAMES[g]} {m[0]}" + (" safe" if "safe" in it else ""),
+                                ", ".join(f"{k} {v}" for k, v in move_fields(g, m)[:3])[:100]) for m in moves]
+            return r
+        row = moves[0]
+        r.title = f"{c['n']} · {move_label(g, row)}"
+        r.fields = move_fields(g, row)
+        verdict = safety(g, row)
+        r.text = (verdict if "safe" in it and verdict else f"Frame data de **{move_label(g, row)}** ({GAMES[g]['n']}).") + \
+                 ("" if "safe" in it or not verdict else "\n" + verdict)
+        return r
+    if "combo" in it:
+        combos = gd.get("combos") or []
+        if combos:
+            easy = sorted(combos, key=lambda x: ["Très facile", "Facile", "Moyen", "Difficile", "Très difficile"].index(x["dif"]) if x.get("dif") in ["Très facile", "Facile", "Moyen", "Difficile", "Très difficile"] else 5)
+            r.text = f"Combos de **{c['n']}**, du plus simple au plus dur :"
+            for x in easy[:5]:
+                info = " · ".join(v for v in (x.get("dif"), x.get("pos"), x.get("dmg") and f"{x['dmg']} dégâts") if v)
+                r.fields.append(((x.get("n") or info or "Combo")[:256], f"`{x['r'][:200]}`" + (f"\n{info}" if x.get("n") and info else "")))
+            if gd.get("combosPage"):
+                r.links.append(("Tous les combos (wiki)", gd["combosPage"]))
+        else:
+            r.text = f"Pas de combos référencés pour **{c['n']}** sur le site. Regarde les vidéos de sa fiche."
+            vids = (gd.get("vid") or {}).get("combo") or []
+            if vids:
+                r.links.append(("Vidéo de combos", f"https://www.youtube.com/watch?v={vids[0]['id']}"))
+        return r
+    if "video" in it:
+        vid = gd.get("vid") or {}
+        lines = []
+        for key, lab in (("tuto", "Tuto"), ("combo", "Combos"), ("show", "Showcase")):
+            for v in (vid.get(key) or [])[:2]:
+                lines.append(f"**{lab}** · [{v['t'][:80]}](https://www.youtube.com/watch?v={v['id']}) — {v.get('ch', '').strip()}")
+        r.text = "\n".join(lines) or "Pas de vidéos référencées."
+        return r
+    if "stats" in it:
+        stats = fd(g).get(c["id"], {}).get("stats", [])
+        want = [s for s in stats if any(has_phrase(norm(s[0]), w) or has_phrase(q, norm(s[0])) for w in q.split() if len(w) > 3)]
+        r.fields = (want or stats)[:10]
+        r.text = f"Stats de **{c['n']}**." if r.fields else "Pas de stats pour ce perso."
+        return r
+    if "similar" in it:
+        same = sorted((x for x in ROSTER if x["a"] == c["a"] and x["id"] != c["id"]), key=lambda x: (x["g"] != g, tier_rank(x)))
+        r.text = f"**{c['n']}** est un perso **{a['fr']}**. D'autres persos du même style :"
+        for gg in [g] + [x for x in "musgt" if x != g]:
+            names = [x["n"] for x in same if x["g"] == gg][:6]
+            if names:
+                r.fields.append((GAMES[gg]["n"], ", ".join(names)))
+        r.links.append((f"Archétype {a['fr']}", f"#a-{a['id']}"))
+        return r
+    if "safe" in it:
+        i = COLS[g]["adv"]
+        rows = [m for m in fd(g).get(c["id"], {}).get("moves", []) if i >= 0 and len(m) > i and num(m[i]) is not None]
+        bad = sorted(rows, key=lambda m: num(m[i]))[:6]
+        r.text = f"Les coups de **{c['n']}** les plus punissables en garde :" if bad else "Pas de données de garde pour ce jeu."
+        r.fields = [(move_label(g, m)[:256], str(m[i])) for m in bad]
+        return r
+    if "players" in it:
+        pl = gd.get("pl") or []
+        r.text = "\n".join(f"• **{p['n']}** ({p.get('cc', '')}) — {p.get('fr', '')}" for p in pl[:6]) or "Pas de joueurs référencés."
         return r
     if "tier" in it:
         r.text = tier_text(c) or "Pas de tier list pour ce jeu."
         return r
-    if "players" in it:
-        pl = guide(g).get(c["id"], {}).get("pl") or []
-        r.text = "\n".join(f"• **{p['n']}** ({p.get('cc', '')}) — {p.get('fr', '')}" for p in pl[:5]) or "Pas de joueurs référencés."
-        r.links = [(f"Joueurs de {c['n']}", f"#c-{c['id']}")]
-        return r
     if "guide" in it:
-        gd = guide(g).get(c["id"], {})
-        ov = (gd.get("ov") or [""])[0]
-        r.text = f"*{c['w']}*\n\nArchétype **{a['fr']}**. " + (ov[:260].rsplit(" ", 1)[0] + "… *(extrait en anglais, " + gd.get("wiki", "wiki") + ")*" if ov else "")
+        r.text = f"*{c['w']}*\nArchétype **{a['fr']}** : {a['desc'].split('. ')[0]}."
+        if gd.get("pick"):
+            r.fields.append(("Points forts (d'après " + gd.get("wiki", "le wiki") + ")", "\n".join(f"• {p[:150]}" for p in gd["pick"][:3])))
+        if gd.get("avoid"):
+            r.fields.append(("Points faibles", "\n".join(f"• {p[:150]}" for p in gd["avoid"][:3])))
+        fast = fastest(c, 2)
+        if fast:
+            r.fields.append(("Coups les plus rapides", ", ".join(f"{move_label(g, m)} ({m[COLS[g]['start']]}f)" for m in fast)))
         if gd.get("page"):
             r.links.append((f"Guide {gd.get('wiki', 'wiki')}", gd["page"]))
+        tuto = ((gd.get("vid") or {}).get("tuto") or [])[:1]
+        if tuto:
+            r.links.append(("Tuto vidéo", f"https://www.youtube.com/watch?v={tuto[0]['id']}"))
         return r
-    # par défaut : résumé + frame data clé
+    # par défaut : résumé
     r.text = f"*{c['w']}*\nArchétype **{a['fr']}**."
     fast = fastest(c)
     if fast:
@@ -359,55 +533,126 @@ def char_reply(c: dict, q: str, it: set[str]) -> Reply:
     stats = fd(g).get(c["id"], {}).get("stats", [])[:4]
     if stats:
         r.fields.append(("Stats", " · ".join(f"{k} {v}" for k, v in stats)))
-    if "frame" in it or "fast" in it:
-        r.text += "\nPour un coup précis : « Amano, frame data du 5MP de Ryu sur SF6 »."
+    r.choices_prompt = f"Plus sur {c['n']}"
+    r.choices = [Choice("Comment le jouer", f"guide {c['n']} {GAME_NAMES[g]}"), Choice("Ses combos", f"combos {c['n']} {GAME_NAMES[g]}"),
+                 Choice("Tutos vidéo", f"tutos {c['n']} {GAME_NAMES[g]}"), Choice("Ses top players", f"joueurs {c['n']} {GAME_NAMES[g]}"),
+                 Choice("Ses coups punissables", f"coups punissables {c['n']} {GAME_NAMES[g]}"), Choice("Persos similaires", f"persos comme {c['n']} {GAME_NAMES[g]}")]
     return r
 
 
-def answer(question: str) -> Reply:
+def compare_reply(a_: dict, b_: dict) -> Reply:
+    r = Reply(title=f"{a_['n']} vs {b_['n']}", color=0xB07CFF, links=[(f"Fiche de {a_['n']}", f"#c-{a_['id']}"), (f"Fiche de {b_['n']}", f"#c-{b_['id']}")])
+    for c in (a_, b_):
+        f = fastest(c, 1)
+        bits = [f"{GAMES[c['g']]['n']} · {ARCH[c['a']]['fr']}", tier_text(c) or ""]
+        if f:
+            bits.append(f"Coup le plus rapide : {move_label(c['g'], f[0])} ({f[0][COLS[c['g']]['start']]}f)")
+        r.fields.append((c["n"], "\n".join(x for x in bits if x)[:1024]))
+    if a_["g"] == b_["g"]:
+        ra, rb = tier_rank(a_), tier_rank(b_)
+        if ra != rb and min(ra, rb) < 999:
+            best = a_ if ra < rb else b_
+            r.text = f"Selon la tier list, **{best['n']}** est mieux classé. Mais un matchup se joue surtout à la maîtrise."
+    r.fields.append((f"Contre {b_['n']} ({ARCH[b_['a']]['fr']})", VS_TIPS[b_["a"]]))
+    r.fields.append((f"Contre {a_['n']} ({ARCH[a_['a']]['fr']})", VS_TIPS[a_["a"]]))
+    return r
+
+
+def beginner_reply(games: list[str]) -> Reply:
+    r = Reply(title="Par quel perso commencer ?", color=0x5BE08A, links=[("Les archétypes", "#archetypes"), ("Le guide de la frame data", "#guide")])
+    r.text = ("Le plus simple pour apprendre : un perso **Polyvalent / Shoto**. Il a un outil pour chaque situation, "
+              "donc il t'apprend les bases (neutral, anti-air, punish) sans te cacher derrière un gimmick. "
+              "Mais le meilleur conseil reste de prendre un perso qui te plaît.")
+    for g in (games or list("musgt")):
+        picks = sorted((c for c in ROSTER if c["g"] == g and c["a"] == "poly"), key=tier_rank)[:4]
+        if picks:
+            r.fields.append((GAMES[g]["n"], ", ".join(c["n"] for c in picks)))
+    gg = games or list("musgt")
+    r.choices_prompt = "Voir un de ces persos"
+    r.choices = [Choice(f"{c['n']} ({GAMES[c['g']]['n']})", f"guide {c['n']} {GAME_NAMES[c['g']]}", ARCH[c["a"]]["fr"])
+                 for g in gg for c in sorted((c for c in ROSTER if c["g"] == g and c["a"] == "poly"), key=tier_rank)[:3]][:25]
+    return r
+
+
+def arch_reply(a: dict, games: list[str]) -> Reply:
+    pool = sorted((c for c in ROSTER if c["a"] == a["id"] and (not games or c["g"] in games)), key=tier_rank)
+    r = Reply(title=a["fr"], text=a["desc"][:700], color=0xB07CFF, links=[(f"Archétype {a['fr']}", f"#a-{a['id']}")])
+    r.fields.append(("Comment le contrer", VS_TIPS[a["id"]]))
+    for g in (games or list("musgt")):
+        names = [c["n"] for c in pool if c["g"] == g]
+        if names:
+            r.fields.append((GAMES[g]["n"], ", ".join(names[:15]) + ("…" if len(names) > 15 else "")))
+    return r
+
+
+# ------------------------------------------------------------------ point d'entrée
+def answer(question: str, ctx: Ctx | None = None, now: float = 0.0) -> Reply:
     q = norm(question)
+    if not q:
+        return help_reply()
     it = intents(q)
     games = find_games(q)
-
-    if not q:
+    if "help" in it and len(q.split()) <= 5:
         return help_reply()
     if "ironman" in it:
         return Reply("Iron Man Randomizer", "Choisis un format (BO3, BO5, FT3 à FT10) et un jeu : une roulette tire le perso de chaque joueur à chaque partie.", links=[("Lancer un set", "#ironman")])
 
     chars = find_chars(q, games or None)
+
+    # suite de conversation : « et son 2MK ? », « et sur Ultimate ? »
+    if not chars and ctx and ctx.char and (now - ctx.t) < 600:
+        prev = BYID[ctx.char]
+        if games and prev["g"] not in games:
+            chars = [c for c in ROSTER if c["g"] in games and squash(c["n"]) == squash(prev["n"])]
+        elif find_moves(prev, q) or (set(q.split()) & FOLLOW) or (it & {"frame", "fast", "safe", "tier", "guide", "combo", "video", "players", "stats", "similar"}):
+            chars = [prev]
+
+    distinct = {c["id"][2:] for c in chars}
+    if len(chars) >= 2 and len(distinct) >= 2:
+        if len(chars) == 2 or "compare" in it:
+            a_, b_ = chars[0], chars[1]
+            if len(chars) > 2:  # garde un perso par nom, dans le jeu demandé si possible
+                byname = {}
+                for c in chars:
+                    byname.setdefault(c["id"][2:], c)
+                a_, b_ = list(byname.values())[:2]
+            return compare_reply(a_, b_)
     if len(chars) == 1:
         return char_reply(chars[0], q, it)
     if len(chars) > 1:
-        r = Reply(text="Ce nom existe dans plusieurs jeux. Lequel ?", choices_prompt="Choisis le jeu ou le perso")
-        r.choices = [Choice(f"{c['n']} ({GAMES[c['g']]['n']})", f"{question} {GAME_NAMES[c['g']]}" if len({x['n'] for x in chars}) == 1 else f"{c['n']} {GAME_NAMES[c['g']]} {question}", ARCH[c["a"]]["fr"]) for c in chars[:25]]
+        r = Reply(text="Ce nom existe dans plusieurs jeux. Lequel ?", choices_prompt="Choisis le jeu")
+        r.choices = [Choice(f"{c['n']} ({GAMES[c['g']]['n']})", f"{question} {GAME_NAMES[c['g']]}", ARCH[c["a"]]["fr"]) for c in chars[:25]]
         return r
+
+    if "beginner" in it:
+        return beginner_reply(games)
 
     if "tier" in it and games:
         g = games[0]
         src = TIERS["src"][g]
-        top = sorted(((v[1], BYID[k]["n"], v[0]) for k, v in TIERS["c"].items() if k[0] == g), key=lambda x: x[0])[:10]
-        return Reply(f"Tier list {GAMES[g]['n']}", "\n".join(f"{r}. **{n}**" + (f" ({t})" if t else "") for r, n, t in top) + f"\n\nSource : {src[0]}, {src[1]}.", links=[("Toutes les fiches", "#archetypes")])
-
-    lex = find_lex(q)
-    if lex and ("define" in it or len(q.split()) <= 4 or not games):
-        e = lex[0]
-        r = Reply(title=e[0], text=e[2], color=0x38C7FF, links=[("Lexique complet", "#lexique")])
-        if e[3]:
-            r.fields.append(("Aussi appelé", str(e[3])))
-        if e[4]:
-            r.fields.append(("Voir aussi", ", ".join(e[4][:6])))
+        arch = find_arch(q)
+        pool = [(v[1], BYID[k], v[0]) for k, v in TIERS["c"].items() if k[0] == g and (not arch or BYID[k]["a"] == arch[0]["id"])]
+        top = sorted(pool, key=lambda x: x[0])[:10]
+        title = f"Tier list {GAMES[g]['n']}" + (f" · {arch[0]['fr']}" if arch else "")
+        r = Reply(title, "\n".join(f"{rk}. **{c['n']}**" + (f" ({t})" if t else "") for rk, c, t in top) + f"\n\nSource : {src[0]}, {src[1]}.", links=[("Toutes les fiches", "#archetypes")], color=0xFF4B4B)
+        r.choices_prompt = "Voir un perso"
+        r.choices = [Choice(c["n"], f"{c['n']} {GAME_NAMES[g]}", f"#{rk}") for rk, c, _ in top]
         return r
 
     arch = find_arch(q)
-    if arch:
-        a = arch[0]
-        pool = [c for c in ROSTER if c["a"] == a["id"] and (not games or c["g"] in games)]
-        r = Reply(title=a["fr"], text=a["desc"][:700], color=0xB07CFF, links=[(f"Archétype {a['fr']}", f"#a-{a['id']}")])
-        for g in (games or list("musgt")):
-            names = [c["n"] for c in pool if c["g"] == g]
-            if names:
-                r.fields.append((GAMES[g]["n"], ", ".join(names[:15]) + ("…" if len(names) > 15 else "")))
+    if arch and "define" not in it:
+        return arch_reply(arch[0], games)
+
+    lex = find_lex(q, fuzzy="define" in it)
+    if len(lex) >= 2 and "compare" in it:
+        r = Reply(title=f"{lex[0][0]} ou {lex[1][0]} ?", color=0x38C7FF, links=[("Lexique complet", "#lexique")])
+        r.fields = [(e[0], e[2][:1024]) for e in lex[:3]]
         return r
+    if lex and ("define" in it or len(q.split()) <= 4 or not games):
+        return lex_reply(lex[0])
+
+    if arch:
+        return arch_reply(arch[0], games)
 
     if "random" in it:
         c = random.choice([c for c in ROSTER if not games or c["g"] in games])
@@ -415,28 +660,43 @@ def answer(question: str) -> Reply:
         r.text = f"🎲 Le hasard a choisi **{c['n']}** ({GAMES[c['g']]['n']}).\n" + r.text
         return r
 
-    if games and not chars and ("site" in it or len(q.split()) <= 2):
+    if games and ("site" in it or len(q.split()) <= 2):
         g = games[0]
         return Reply(GAMES[g]["n"], SITE["GDESC"][g], links=[(f"Les persos de {GAMES[g]['n']}", "#archetypes")])
 
-    # rien de sûr : on propose ce qui ressemble le plus
-    r = Reply(text="Je n'ai pas trouvé de réponse précise. Tu voulais dire… ?", choices_prompt="Choisis ce que tu cherches", confident=False)
-    words = [w for w in q.split() if w not in _STOP and len(w) > 2]
+    return fallback(question, q, games)
+
+
+def fallback(question: str, q: str, games: list[str]) -> Reply:
+    """Rien de sûr : propose les résultats les plus pertinents, dans un menu réservé à l'auteur."""
+    r = Reply(text="Je ne suis pas sûr d'avoir compris. Tu cherches l'un de ces sujets ?", choices_prompt="Choisis ce que tu cherches", confident=False)
     seen = set()
-    for w in words:
-        for k in difflib.get_close_matches(w, [k.replace(" ", "") for k in _ALL_KEYS], n=4, cutoff=0.72):
+    for score, typ, key in search(q, 12):
+        if key in seen:
+            continue
+        seen.add(key)
+        if typ == "char":
+            c = BYID[key]
+            if games and c["g"] not in games:
+                continue
+            r.choices.append(Choice(f"{c['n']} ({GAMES[c['g']]['n']})", f"{c['n']} {GAME_NAMES[c['g']]}", c["w"][:100]))
+        elif typ == "lex":
+            e = next(x for x in LEX if x[0] == key)
+            r.choices.append(Choice(f"Lexique : {e[0]}", f"c'est quoi {e[0]}", e[2][:100]))
+        else:
+            a = ARCH[key]
+            r.choices.append(Choice(f"Archétype : {a['fr']}", f"archétype {a['fr']}", a["desc"][:100]))
+    words = [w for w in q.split() if w not in _STOP and len(w) > 2]
+    for w in words:  # fautes de frappe sur un nom de perso
+        for k in difflib.get_close_matches(w, [k.replace(" ", "") for k in _ALL_KEYS], n=3, cutoff=0.72):
             for kk, cid in _CHAR_KEYS:
                 if kk.replace(" ", "") == k and cid not in seen:
                     seen.add(cid)
                     c = BYID[cid]
-                    r.choices.append(Choice(f"{c['n']} ({GAMES[c['g']]['n']})", f"{c['n']} {GAME_NAMES[c['g']]}", ARCH[c["a"]]["fr"]))
-        for e in LEX:
-            if difflib.SequenceMatcher(None, w, norm(e[0])).ratio() > 0.75 and e[0] not in seen:
-                seen.add(e[0])
-                r.choices.append(Choice(f"Lexique : {e[0]}", f"c'est quoi {e[0]}", e[2][:90]))
+                    r.choices.insert(0, Choice(f"{c['n']} ({GAMES[c['g']]['n']})", f"{c['n']} {GAME_NAMES[c['g']]}", ARCH[c["a"]]["fr"]))
     r.choices = r.choices[:20]
-    r.choices += [Choice("Les archétypes", "archétypes rushdown zoner grappler", "Les 9 familles de persos"),
-                  Choice("Le guide de la frame data", "c'est quoi la frame data", "Startup, on block, plus/minus"),
+    r.choices += [Choice("Par quel perso commencer ?", "quel perso pour débuter", "Conseils pour débuter"),
+                  Choice("Les archétypes", "archétype polyvalent", "Les 9 familles de persos"),
                   Choice("Un perso au hasard", "perso au hasard", "Laisse le hasard choisir")]
     r.links = [("Ouvrir le site", "#accueil")]
     return r
@@ -446,25 +706,12 @@ def help_reply() -> Reply:
     return Reply(
         "Amano · aide",
         "Écris **Amano** suivi de ta question. Exemples :\n"
-        "• Amano, frame data du 5MP de Ryu sur SF6\n• Amano, les coups les plus rapides de Fox sur Melee\n"
-        "• Amano, Steve est où dans la tier list ?\n• Amano, c'est quoi un frame trap ?\n"
-        "• Amano, quels persos rushdown sur Tekken ?\n• Amano, un perso au hasard sur Strive",
+        "• Amano, frame data du 5MP de Ryu sur SF6 — puis « et son 2MK ? »\n"
+        "• Amano, le f-smash de Mario sur Ultimate est safe ?\n"
+        "• Amano, combos de Sol sur Strive · tutos de Jin sur Tekken\n"
+        "• Amano, Fox ou Falco sur Melee ? · Amano, comment jouer contre un zoner ?\n"
+        "• Amano, par quel perso commencer sur SF6 ?\n"
+        "• Amano, persos comme Ryu · Amano, poids de Bowser sur Ultimate\n"
+        "• Amano, c'est quoi un frame trap ? · Amano, tier list SF6",
         links=[("Ouvrir le site", "#accueil")],
     )
-
-
-def context_for_llm(question: str) -> str:
-    """Contexte compact tiré du site, pour les questions vagues traitées par Claude."""
-    q = norm(question)
-    parts = ["Jeux : " + ", ".join(f"{GAMES[g]['n']} ({len([c for c in ROSTER if c['g'] == g])} persos)" for g in "musgt"),
-             "Archétypes : " + " | ".join(f"{a['fr']} (#a-{a['id']}) : {a['desc'][:160]}" for a in ARCH.values())]
-    for c in find_chars(q)[:4]:
-        parts.append(f"Perso {c['n']} ({GAMES[c['g']]['n']}, lien #c-{c['id']}) : {c['w']} Archétype {ARCH[c['a']]['fr']}. "
-                     f"Coup le plus rapide {c.get('fast')}f. {tier_text(c) or ''}")
-    words = set(q.split())
-    lex = sorted(LEX, key=lambda e: -len(words & set(norm(e[0] + ' ' + e[2]).split())))[:8]
-    parts.append("Lexique (#lexique) : " + " | ".join(f"{e[0]} : {e[2]}" for e in lex))
-    for g in (find_games(q) or []):
-        top = sorted(((v[1], BYID[k]["n"]) for k, v in TIERS["c"].items() if k[0] == g))[:8]
-        parts.append(f"Haut de la tier list {GAMES[g]['n']} ({TIERS['src'][g][0]}) : " + ", ".join(n for _, n in top))
-    return "\n".join(parts)

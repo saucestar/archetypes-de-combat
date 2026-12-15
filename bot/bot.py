@@ -4,12 +4,11 @@ Il répond quand un message contient « Amano » (ou le mentionne) :
   « Amano, frame data du 5MP de Ryu sur SF6 », « Amano, c'est quoi un frame trap ? »…
 Réponses tirées des données du site, avec des liens vers les fiches. Si la question est floue,
 il propose un menu de sélection que seul l'auteur de la question peut utiliser.
+Tout tourne en local, sans IA externe : il se souvient du dernier perso dont chaque membre a parlé.
 
 Variables d'environnement :
   DISCORD_TOKEN       jeton du bot (obligatoire)
   SITE_URL            adresse du site (par défaut la version GitHub Pages)
-  ANTHROPIC_API_KEY   facultatif : active les réponses de Claude aux questions vagues
-  AMANO_LLM=0         désactive Claude même si une clé est présente
 """
 from __future__ import annotations
 
@@ -22,7 +21,6 @@ import discord
 from discord import ui
 
 import knowledge
-import llm
 from knowledge import Reply
 
 log = logging.getLogger("amano")
@@ -35,6 +33,7 @@ intents = discord.Intents.default()
 intents.message_content = True   # à activer aussi dans le portail : Bot → Message Content Intent
 bot = discord.Client(intents=intents, allowed_mentions=discord.AllowedMentions.none())
 _last: dict[int, float] = {}
+_ctx: dict[tuple[int, int], knowledge.Ctx] = {}   # (salon, membre) -> dernier perso cité
 
 
 def site(path: str) -> str:
@@ -81,7 +80,7 @@ class Menu(ui.View):
     async def on_select(self, interaction: discord.Interaction):
         query = self.queries[int(self.select.values[0])]
         await interaction.response.defer()
-        r = await respond(query, allow_llm=False)
+        r = respond(query, (interaction.channel_id or 0, self.author_id))
         view = Menu(r, self.author_id)
         msg = await interaction.edit_original_response(embed=build_embed(r, interaction.user), view=view)
         view.message = msg
@@ -97,17 +96,12 @@ class Menu(ui.View):
                 pass
 
 
-async def respond(question: str, allow_llm: bool = True) -> Reply:
-    r = knowledge.answer(question)
-    if not r.confident and allow_llm and llm.enabled():
-        lr = await llm.ask(question, knowledge.context_for_llm(question))
-        if lr and (lr.text or lr.choices):
-            # garde les choix trouvés par la recherche simple si Claude n'en propose pas
-            if not lr.confident and not lr.choices:
-                lr.choices, lr.choices_prompt = r.choices, r.choices_prompt
-            if not lr.links:
-                lr.links = r.links
-            r = lr
+def respond(question: str, key: tuple[int, int] | None = None) -> Reply:
+    now = time.monotonic()
+    ctx = _ctx.get(key) if key else None
+    r = knowledge.answer(question, ctx, now)
+    if key and r.char:
+        _ctx[key] = knowledge.Ctx(r.char, now)
     return r
 
 
@@ -133,7 +127,7 @@ async def on_message(message: discord.Message):
         question = question.replace(f"<@{bot.user.id}>", " ").replace(f"<@!{bot.user.id}>", " ")
     question = question.strip(" ,:;!?.-\n")
     async with message.channel.typing():
-        r = await respond(question) if question else knowledge.help_reply()
+        r = respond(question, (message.channel.id, message.author.id)) if question else knowledge.help_reply()
     view = Menu(r, message.author.id)
     sent = await message.reply(embed=build_embed(r, message.author), view=view, mention_author=False)
     view.message = sent
