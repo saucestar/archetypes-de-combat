@@ -10,6 +10,8 @@
  *   SITE_URL (facultatif) adresse du site, par défaut la version GitHub Pages
  *   DISCORD_TOKEN        (secret) jeton du bot, seulement pour enregistrer la commande : ouvre /setup une fois
  * Liaison KV facultative AMANO_CTX : mémoire de conversation (« et son 2MK ? »).
+ * Liaison Durable Object facultative GATEWAY (classe AmanoGateway) + cron « * * * * * » : Amano apparaît en ligne
+ *   et réagit au mot « Amano » dans les messages (Message Content Intent à activer ; AMANO_WORD_TRIGGER=0 pour couper).
  * Ce fichier est autonome : il se colle tel quel dans l'éditeur de Cloudflare.
  */
 
@@ -785,10 +787,147 @@ async function setupCommand(env) {
   return text(lines.join("\n"));
 }
 
+// ======================================================================= présence « en ligne » (Durable Object)
+// Garde une connexion ouverte avec la gateway Discord : Amano apparaît en ligne et peut réagir au mot « Amano ».
+// Nécessite la liaison Durable Object GATEWAY (classe AmanoGateway) ; sans elle, le Worker marche comme avant.
+const GW = "wss://gateway.discord.gg";
+const INTENTS_WORDS = (1 << 0) | (1 << 9) | (1 << 12) | (1 << 15);   // serveurs, messages, MP, contenu des messages
+const MAX_IDENTIFY_PER_DAY = 900;                                       // Discord coupe le jeton au-delà de 1000
+const TRIGGER = /(?<![a-z0-9])amano(?![a-z0-9])/i;
+
+export class AmanoGateway {
+  constructor(state, env) {
+    this.state = state; this.env = env;
+    this.ws = null; this.ready = false; this.seq = null; this.acked = true; this.interval = 41250;
+    this.botId = null; this.cooldown = new Map(); this.mem = new Map(); this.log = [];
+  }
+  note(m) { this.log.push(new Date().toISOString().slice(11, 19) + " " + m); this.log = this.log.slice(-12); }
+  send(op, d) { try { this.ws?.send(JSON.stringify({ op, d })); } catch (e) { this.note("envoi impossible : " + e); } }
+
+  async fetch(req) {                               // appelé par le Worker (cron, /gateway)
+    if (new URL(req.url).pathname === "/reset") { await this.state.storage.delete("stop"); await this.state.storage.delete("noContent"); this.note("remise à zéro"); }
+    await this.ensure();
+    const s = this.state.storage, stop = await s.get("stop");
+    return Response.json({ connecté: !!this.ws, prêt: this.ready, bot: this.botId, arrêt: stop || null, motAmano: !(await s.get("noContent")), journal: this.log });
+  }
+  async alarm() {                                  // toutes les ~40 s : battement de cœur et reconnexion si besoin
+    if (this.ws && this.ready) {
+      if (!this.acked) { this.note("pas de réponse de Discord : reconnexion"); this.drop(); }
+      else { this.acked = false; this.send(1, this.seq); await this.saveSeq(); }
+    }
+    await this.ensure(true);
+  }
+  async ensure(fromAlarm = false) {
+    const s = this.state.storage;
+    if (!this.ws && !(await s.get("stop"))) await this.connect().catch(e => this.note("connexion impossible : " + e.message));
+    if (!fromAlarm && await s.getAlarm()) return;
+    await s.setAlarm(Date.now() + (this.ws ? this.interval * 0.9 : 60000));
+  }
+  drop() { try { this.ws?.close(4000, "reconnexion"); } catch { } this.ws = null; this.ready = false; }
+  async saveSeq() { const sess = await this.state.storage.get("session"); if (sess) await this.state.storage.put("session", { ...sess, seq: this.seq }); }
+
+  async connect() {
+    if (!this.env.DISCORD_TOKEN) { this.note("DISCORD_TOKEN absent"); return; }
+    const sess = await this.state.storage.get("session");
+    const base = (sess?.url || GW).replace(/^wss:/, "https:");
+    const resp = await fetch(base + "/?v=10&encoding=json", { headers: { Upgrade: "websocket" } });
+    const ws = resp.webSocket;
+    if (!ws) throw new Error("pas de WebSocket (" + resp.status + ")");
+    ws.accept();
+    this.ws = ws; this.ready = false; this.acked = true; this.resume = sess || null;
+    ws.addEventListener("message", e => this.onMessage(e.data).catch(err => this.note("erreur : " + err.message)));
+    ws.addEventListener("close", e => this.onClose(e.code, e.reason));
+    ws.addEventListener("error", () => this.note("erreur de connexion"));
+    this.note(sess ? "reprise de la session" : "nouvelle connexion");
+  }
+  async onClose(code, reason) {
+    if (this.ws === null) return;
+    this.ws = null; this.ready = false;
+    this.note(`fermée (${code}) ${reason || ""}`);
+    const s = this.state.storage;
+    if (code === 4004) await s.put("stop", "jeton refusé (4004) : refais Reset Token et mets à jour DISCORD_TOKEN, puis ouvre /gateway?reset=1");
+    else if (code === 4014) { await s.put("noContent", true); await s.delete("session"); this.note("Message Content Intent désactivé : Amano reste en ligne sans lire les messages"); }
+    else if ([4007, 4009].includes(code)) await s.delete("session");
+    await s.setAlarm(Date.now() + 5000);
+  }
+  async identify() {
+    const s = this.state.storage, day = new Date().toISOString().slice(0, 10);
+    const n = (await s.get("ident")) || { day, n: 0 };
+    if (n.day !== day) { n.day = day; n.n = 0; }
+    if (n.n >= MAX_IDENTIFY_PER_DAY) { this.note("trop de connexions aujourd'hui : pause jusqu'à demain"); this.drop(); return; }
+    n.n++; await s.put("ident", n);
+    const words = this.env.AMANO_WORD_TRIGGER !== "0" && !(await s.get("noContent"));
+    this.send(2, {
+      token: String(this.env.DISCORD_TOKEN).trim(), intents: words ? INTENTS_WORDS : 0,
+      properties: { os: "linux", browser: "amano", device: "amano" },
+      presence: { status: "online", afk: false, since: null, activities: [{ name: "/amano · ta question ✧", type: 0 }] },
+    });
+  }
+  async onMessage(raw) {
+    const p = JSON.parse(raw);
+    if (p.s != null) this.seq = p.s;
+    switch (p.op) {
+      case 10:                                              // Hello
+        this.interval = p.d.heartbeat_interval;
+        this.send(1, this.seq);
+        if (this.resume?.id) this.send(6, { token: String(this.env.DISCORD_TOKEN).trim(), session_id: this.resume.id, seq: this.resume.seq ?? this.seq });
+        else await this.identify();
+        await this.state.storage.setAlarm(Date.now() + this.interval * 0.9);
+        break;
+      case 11: this.acked = true; break;                    // accusé de battement
+      case 1: this.send(1, this.seq); break;                // Discord demande un battement
+      case 7: this.note("Discord demande une reconnexion"); this.drop(); await this.state.storage.setAlarm(Date.now() + 1000); break;
+      case 9:                                               // session invalide
+        if (!p.d) await this.state.storage.delete("session");
+        this.note("session invalide"); this.drop(); await this.state.storage.setAlarm(Date.now() + 3000); break;
+      case 0: await this.dispatch(p.t, p.d); break;
+    }
+  }
+  async dispatch(t, d) {
+    if (t === "READY") {
+      this.ready = true; this.botId = d.user.id;
+      await this.state.storage.put("session", { id: d.session_id, url: d.resume_gateway_url, seq: this.seq });
+      this.note(`en ligne en tant que ${d.user.username}`);
+    } else if (t === "RESUMED") { this.ready = true; this.note("session reprise"); }
+    else if (t === "MESSAGE_CREATE") await this.onChat(d);
+  }
+  async onChat(m) {
+    if (m.author?.bot || !m.content) return;
+    const mentioned = (m.mentions || []).some(u => u.id === this.botId);
+    if (!TRIGGER.test(m.content) && !mentioned) return;
+    const now = Date.now(), uid = m.author.id;
+    if (now - (this.cooldown.get(uid) || 0) < 4000) return;
+    this.cooldown.set(uid, now);
+    const q = m.content.replace(new RegExp(TRIGGER.source, "gi"), " ").replace(new RegExp(`<@!?${this.botId}>`, "g"), " ").replace(/^[\s,:;!?.\-]+|[\s,:;!?.\-]+$/g, "");
+    const api = (path, body) => fetch("https://discord.com/api/v10" + path, { method: "POST", headers: { "content-type": "application/json", authorization: `Bot ${String(this.env.DISCORD_TOKEN).trim()}` }, body: JSON.stringify(body || {}) });
+    await api(`/channels/${m.channel_id}/typing`);
+    const base = this.env.DATA_URL || (this.env.SITE_URL || DEFAULT_SITE) + "worker/data/";
+    const key = `${m.channel_id}:${uid}`;
+    let r;
+    try {
+      const B = await loadCore(base);
+      const ctx = this.mem.get(key) || null;
+      r = await respond(B, id => loadChar(base, id), q, ctx, now / 1000);
+      if (r.char) this.mem.set(key, { char: r.char, t: now / 1000 });
+    } catch (e) { this.note("réponse impossible : " + e.message); return; }
+    const msg = toMessage(this.env, r, uid, m.member?.nick || m.author.global_name || m.author.username || "toi");
+    const res = await api(`/channels/${m.channel_id}/messages`, { ...msg, message_reference: { message_id: m.id, fail_if_not_exists: false } });
+    if (!res.ok) this.note(`message refusé (${res.status})`);
+  }
+}
+
+const gateway = env => env.GATEWAY ? env.GATEWAY.get(env.GATEWAY.idFromName("amano")) : null;
+
 export default {
   async fetch(req, env, ctx) {
     if (req.method === "GET" && new URL(req.url).pathname === "/setup") return setupCommand(env);
     if (req.method === "GET" && new URL(req.url).pathname === "/test") return testPage(env, new URL(req.url));
+    if (req.method === "GET" && new URL(req.url).pathname === "/gateway") {
+      const gw = gateway(env);
+      if (!gw) return new Response("Présence en ligne non activée : il manque la liaison Durable Object GATEWAY.", { headers: { "content-type": "text/plain; charset=utf-8" } });
+      const u = new URL(req.url);
+      return gw.fetch("https://amano/" + (u.searchParams.get("reset") === "1" ? "reset" : "status"));
+    }
     if (req.method === "GET") return new Response(await diagnose(env), { headers: { "content-type": "text/plain; charset=utf-8" } });
     if (req.method !== "POST") return new Response("Méthode non autorisée", { status: 405 });
     const body = await req.text();
@@ -808,7 +947,11 @@ export default {
     }
     return json({ type: 4, data: { content: "Amano ne connaît pas cette commande~", flags: 64 } });
   },
+  async scheduled(event, env, ctx) {                 // déclencheur cron (chaque minute) : garde la présence allumée
+    const gw = gateway(env);
+    if (gw) ctx.waitUntil(gw.fetch("https://amano/status"));
+  },
 };
 
 // pour les tests (node) — ignoré par Cloudflare
-export { buildBrain, answer, respond, smalltalk, decorate, toMessage, verify, norm, ratio, closeMatches };
+export { buildBrain, answer, respond, smalltalk, decorate, toMessage, verify, norm, ratio, closeMatches, loadCore };

@@ -9,6 +9,18 @@ compatibility_date = "2026-11-01"
 DISCORD_APP_ID = ""        # Application ID (portail développeur Discord → General Information)
 DISCORD_PUBLIC_KEY = ""    # Public Key (même page)
 
+# Présence « en ligne » et réaction au mot « Amano » : Durable Object + cron chaque minute
+[[durable_objects.bindings]]
+name = "GATEWAY"
+class_name = "AmanoGateway"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["AmanoGateway"]
+
+[triggers]
+crons = ["* * * * *"]
+
 # Mémoire de conversation (facultatif) : crée un espace KV et mets son id ici.
 # [[kv_namespaces]]
 # binding = "AMANO_CTX"
