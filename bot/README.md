@@ -41,18 +41,17 @@ Il tourne entièrement en local, sans IA externe ni clé d'API. Ses réponses vi
    - Dans **Bot**, mets sa photo de profil et active **Message Content Intent**. Sans cet intent, il ne lit pas les messages.
    - Toujours dans **Bot**, clique **Reset Token** et garde le jeton secret.
 2. **L'inviter** : dans OAuth2 → URL Generator, coche `bot` et la permission `Administrator`, puis ouvre l'URL générée.
-3. **Installer et lancer** (Python 3.10 ou plus) :
+3. **Installer et lancer** : voir les instructions pas à pas plus bas, ou en résumé (Python 3.10 ou plus) :
 
    ```bash
    cd bot
-   python3 -m venv .venv && . .venv/bin/activate
+   python -m venv .venv
+   # Windows : .venv\Scripts\activate     Mac / Linux : source .venv/bin/activate
    pip install -r requirements.txt
-   cp .env.example .env        # remplis DISCORD_TOKEN
-   set -a; . ./.env; set +a
-   python3 setup_server.py     # une seule fois : rôles, catégories, salons, menus de rôles
-   python3 bot.py              # le bot répond tant que cette commande tourne
+   # copie .env.example en .env et colle le jeton après DISCORD_TOKEN=
+   python setup_server.py     # une seule fois : rôles, catégories, salons, menus de rôles
+   python bot.py              # le bot répond tant que cette commande tourne
    ```
-
 
 **Tests** : `python3 test_amano.py` vérifie une quarantaine de questions types, sans Discord.
 

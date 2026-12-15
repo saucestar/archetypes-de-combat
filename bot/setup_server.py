@@ -112,7 +112,23 @@ def api(method, path, body=None, reason="Mise en place par Amano"):
 
 
 
+def load_env(path=None):
+    """Lit le fichier .env à côté du script (KEY=valeur), sans écraser les variables déjà définies."""
+    from pathlib import Path
+    p = Path(path) if path else Path(__file__).resolve().parent / ".env"
+    if not p.exists():
+        return
+    for line in p.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
 def main():
+    load_env()
+    if not os.environ.get("DISCORD_TOKEN"):
+        raise SystemExit("Il manque DISCORD_TOKEN : copie .env.example en .env et colle le jeton du bot.")
     guilds = api("GET", "/users/@me/guilds")
     if len(guilds) != 1:
         raise SystemExit(f"Le bot doit être sur exactement 1 serveur, il est sur {len(guilds)} : {[g['name'] for g in guilds]}")
