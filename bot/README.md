@@ -62,7 +62,7 @@ Le bot ne répond que tant que `python3 bot.py` tourne. Pour qu'il soit en ligne
 - un PC ou un Raspberry Pi chez toi ;
 - un petit serveur gratuit ou à quelques euros par mois (Oracle Cloud Free Tier, un VPS…).
 
-Il suffit d'y copier le dépôt et de lancer les mêmes commandes.
+**Guide pas à pas pour Oracle Cloud (gratuit)** : [`deploy/ORACLE-CLOUD.md`](../deploy/ORACLE-CLOUD.md). Une seule commande installe le bot et le lance en service, avec démarrage automatique et relance en cas de plantage. Sur un autre serveur Linux, la même commande marche.
 
 ## Mettre à jour les données
 
