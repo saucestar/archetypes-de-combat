@@ -25,10 +25,12 @@ Cloud Shell est un terminal intégré à la console Oracle, utilisable depuis le
 3. Colle cette commande, puis Entrée :
 
    ```bash
-   ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519 <<< y >/dev/null; cat ~/.ssh/id_ed25519.pub
+   ssh-keygen -t rsa -b 4096 -N "" -f ~/.ssh/id_rsa <<< y >/dev/null; cat ~/.ssh/id_rsa.pub
    ```
 
-4. Une ligne commençant par `ssh-ed25519` s'affiche. **Copie-la en entier.** C'est la clé publique, elle peut être partagée sans risque.
+4. Une ligne commençant par `ssh-rsa` s'affiche. **Copie-la en entier.** C'est la clé publique, elle peut être partagée sans risque.
+
+   Cloud Shell fonctionne en « mode FIPS », qui refuse les clés ED25519 : c'est pour ça qu'on crée une clé RSA.
 
 ## 3. Créer la machine
 
