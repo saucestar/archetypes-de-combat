@@ -679,14 +679,31 @@ function toMessage(env, r, userId, userName) {
   return { embeds: [embed], components, allowed_mentions: { parse: [] } };
 }
 
-const hex = h => new Uint8Array(h.match(/../g).map(b => parseInt(b, 16)));
+const hex = h => new Uint8Array(String(h).match(/../g).map(b => parseInt(b, 16)));
+const cleanKey = k => String(k || "").trim().replace(/^["']|["']$/g, "");
+// Ed25519 : nom standard, ou ancien nom propre à Cloudflare selon la version du Worker
+const ALGOS = [[{ name: "Ed25519" }, { name: "Ed25519" }], [{ name: "NODE-ED25519", namedCurve: "NODE-ED25519" }, { name: "NODE-ED25519" }]];
+async function importKey(publicKey) {
+  for (const [imp, ver] of ALGOS) {
+    try { return [await crypto.subtle.importKey("raw", hex(cleanKey(publicKey)), imp, false, ["verify"]), ver]; } catch { /* essaie le suivant */ }
+  }
+  return [null, null];
+}
 async function verify(req, body, publicKey) {
   const sig = req.headers.get("x-signature-ed25519"), ts = req.headers.get("x-signature-timestamp");
   if (!sig || !ts || !publicKey) return false;
-  try {
-    const key = await crypto.subtle.importKey("raw", hex(publicKey), { name: "Ed25519" }, false, ["verify"]);
-    return await crypto.subtle.verify({ name: "Ed25519" }, key, hex(sig), new TextEncoder().encode(ts + body));
-  } catch { return false; }
+  const [key, algo] = await importKey(publicKey);
+  if (!key) return false;
+  try { return await crypto.subtle.verify(algo, key, hex(sig), new TextEncoder().encode(ts + body)); } catch { return false; }
+}
+async function diagnose(env) {
+  const k = cleanKey(env.DISCORD_PUBLIC_KEY), lines = ["Amano est en ligne ✧ (point d'accès des interactions Discord)", "", "Diagnostic :"];
+  lines.push(k ? (/^[0-9a-f]{64}$/i.test(k) ? "✅ DISCORD_PUBLIC_KEY présente (64 caractères)" : `❌ DISCORD_PUBLIC_KEY invalide : ${k.length} caractères au lieu de 64, ou caractères en trop`) : "❌ DISCORD_PUBLIC_KEY absente : ajoute-la dans Paramètres → Variables et secrets, puis Déployer");
+  if (/^[0-9a-f]{64}$/i.test(k)) lines.push((await importKey(k))[0] ? "✅ la clé est lisible, la vérification des signatures fonctionne" : "❌ la clé ne peut pas être lue par ce Worker");
+  lines.push(env.DISCORD_APP_ID ? "✅ DISCORD_APP_ID présent" : "❌ DISCORD_APP_ID absent");
+  lines.push(env.DISCORD_TOKEN ? "✅ DISCORD_TOKEN présent (pour /setup)" : "➖ DISCORD_TOKEN absent (seulement nécessaire pour ouvrir /setup)");
+  lines.push(env.AMANO_CTX ? "✅ mémoire de conversation activée" : "➖ mémoire de conversation non activée (facultatif)");
+  return lines.join("\n");
 }
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 
@@ -733,7 +750,7 @@ async function setupCommand(env) {
 export default {
   async fetch(req, env, ctx) {
     if (req.method === "GET" && new URL(req.url).pathname === "/setup") return setupCommand(env);
-    if (req.method === "GET") return new Response("Amano est en ligne ✧ (point d'accès des interactions Discord)", { headers: { "content-type": "text/plain; charset=utf-8" } });
+    if (req.method === "GET") return new Response(await diagnose(env), { headers: { "content-type": "text/plain; charset=utf-8" } });
     if (req.method !== "POST") return new Response("Méthode non autorisée", { status: 405 });
     const body = await req.text();
     if (!(await verify(req, body, env.DISCORD_PUBLIC_KEY))) return new Response("Signature invalide", { status: 401 });

@@ -48,3 +48,8 @@ let res = await worker.fetch(new Request("https://amano.workers.dev/setup"), { .
 console.log("/setup :", (await res.text()).slice(0, 40), "|", JSON.stringify(calls[0]));
 res = await worker.fetch(new Request("https://amano.workers.dev/setup"), env, { waitUntil() {} });
 console.log("/setup sans jeton :", (await res.text()).slice(0, 60));
+
+res = await worker.fetch(new Request("https://amano.workers.dev/"), env, { waitUntil() {} });
+console.log("diagnostic :\n" + await res.text());
+res = await worker.fetch(new Request("https://amano.workers.dev/"), { DISCORD_PUBLIC_KEY: " " + pub + "\n" }, { waitUntil() {} });
+console.log("clé avec espaces :", (await res.text()).split("\n").slice(3, 5).join(" / "));
