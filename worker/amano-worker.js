@@ -708,9 +708,28 @@ async function diagnose(env) {
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 
 async function editOriginal(env, token, payload) {
-  await fetch(`https://discord.com/api/v10/webhooks/${env.DISCORD_APP_ID}/${token}/messages/@original`, {
+  const r = await fetch(`https://discord.com/api/v10/webhooks/${env.DISCORD_APP_ID}/${token}/messages/@original`, {
     method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
   });
+  if (!r.ok) console.error(`Discord a refusé la réponse (${r.status}) : ${(await r.text()).slice(0, 300)} — vérifie DISCORD_APP_ID`);
+  return r.ok;
+}
+
+// /test?q=… : fait répondre Amano dans le navigateur, sans Discord (diagnostic)
+async function testPage(env, url) {
+  const q = url.searchParams.get("q") || "frame data du 5MP de Ryu sur SF6";
+  const base = env.DATA_URL || (env.SITE_URL || DEFAULT_SITE) + "worker/data/";
+  const t0 = Date.now(), out = [`Question : ${q}`, `Données : ${base}`, ""];
+  try {
+    const B = await loadCore(base);
+    const r = await respond(B, id => loadChar(base, id), q);
+    const msg = toMessage(env, r, "0", "test");
+    out.push("✅ Amano a répondu en " + (Date.now() - t0) + " ms :", "", msg.embeds[0].title || "", msg.embeds[0].description || "",
+      ...(msg.embeds[0].fields || []).map(f => `• ${f.name} : ${f.value}`));
+  } catch (e) {
+    out.push("❌ Erreur : " + (e.stack || e));
+  }
+  return new Response(out.join("\n"), { headers: { "content-type": "text/plain; charset=utf-8" } });
 }
 
 async function work(env, i, question) {
@@ -727,6 +746,7 @@ async function work(env, i, question) {
     if (env.AMANO_CTX && r.char) await env.AMANO_CTX.put(key, JSON.stringify({ char: r.char, t: now }), { expirationTtl: 900 });
     await editOriginal(env, i.token, toMessage(env, r, user.id, user.global_name || user.username || "toi"));
   } catch (e) {
+    console.error("Erreur pendant la réponse :", e.stack || e);
     await editOriginal(env, i.token, { content: "Oups… Amano a trébuché sur scène (｡•́︿•̀｡) Réessaie dans un instant !\n`" + String(e.message || e).slice(0, 180) + "`" });
   }
 }
@@ -750,6 +770,7 @@ async function setupCommand(env) {
 export default {
   async fetch(req, env, ctx) {
     if (req.method === "GET" && new URL(req.url).pathname === "/setup") return setupCommand(env);
+    if (req.method === "GET" && new URL(req.url).pathname === "/test") return testPage(env, new URL(req.url));
     if (req.method === "GET") return new Response(await diagnose(env), { headers: { "content-type": "text/plain; charset=utf-8" } });
     if (req.method !== "POST") return new Response("Méthode non autorisée", { status: 405 });
     const body = await req.text();

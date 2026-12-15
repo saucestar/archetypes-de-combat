@@ -53,3 +53,6 @@ res = await worker.fetch(new Request("https://amano.workers.dev/"), env, { waitU
 console.log("diagnostic :\n" + await res.text());
 res = await worker.fetch(new Request("https://amano.workers.dev/"), { DISCORD_PUBLIC_KEY: " " + pub + "\n" }, { waitUntil() {} });
 console.log("clé avec espaces :", (await res.text()).split("\n").slice(3, 5).join(" / "));
+
+res = await worker.fetch(new Request("https://amano.workers.dev/test?q=" + encodeURIComponent("nair de fox melee")), env, { waitUntil() {} });
+console.log("/test :\n" + (await res.text()).split("\n").slice(0, 6).join("\n"));
