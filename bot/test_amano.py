@@ -42,6 +42,10 @@ check("et son 2MK ?", has("2MK"), ctx, 10)
 check("et ses combos ?", has("Combos de **Ryu**"), ctx, 20)
 check("et sur Ultimate ?", has("Ryu", "Ultimate"), ctx, 30)
 check("et son 2MK ?", lambda r, t: "2MK" not in t, Ctx(r.char, 0.0), 9999)   # mémoire expirée
+ctx2 = Ctx("s-ryu", 0.0)   # après une question sur Ryu, une nouvelle question ne doit pas parler de Ryu
+check("c'est quoi un frame trap", has("Frame trap"), ctx2, 5)
+check("par quel perso commencer", has("Polyvalent"), ctx2, 5)
+check("tier list strive", has("Tier list Strive"), ctx2, 5)
 # intentions sur un perso
 check("combos de sol strive", has("Combos de **Sol"))
 check("tutos de jin tekken", has("youtube.com"))
@@ -71,6 +75,18 @@ check("iron man", has("Iron Man"))
 check("aide", has("Exemples"))
 # questions floues : menu de choix
 check("un truc qui saute partout avec des projectiles", lambda r, t: bool(r.choices) and not r.confident)
+
+# personnalité (persona.py) : petite conversation et voix d'Amano autour des données
+import persona
+for q, want in [("salut", "Amano"), ("merci !", "!"), ("t'es trop mignonne", "Amano"), ("t'es qui ?", "idol")]:
+    r = persona.smalltalk(q)
+    good = bool(r) and want in r.text
+    FAILS.extend([] if good else [q]); print(("OK  " if good else "ÉCHEC"), q, "→", r.text[:60] if r else None)
+r = persona.decorate(answer("5MP de Ryu SF6"))
+good = "-1" in r.text and r.fields[0][0] == "Startup"     # les données restent intactes
+FAILS.extend([] if good else ["decorate"]); print(("OK  " if good else "ÉCHEC"), "decorate garde la frame data")
+good = persona.smalltalk("frame data de ryu") is None
+FAILS.extend([] if good else ["smalltalk faux positif"]); print(("OK  " if good else "ÉCHEC"), "une vraie question n'est pas du bavardage")
 
 print(f"\n{len(FAILS)} échec(s)" + (" : " + " | ".join(FAILS) if FAILS else ""))
 raise SystemExit(1 if FAILS else 0)

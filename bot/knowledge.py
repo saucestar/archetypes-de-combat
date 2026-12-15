@@ -93,7 +93,7 @@ quel quelle quels quelles est c ce cet cette qui que quoi comment frame data fra
 perso personnage character fiche infos info jeu sur contre vs il elle a au aux en se son sa ses mon ma mes ton ta tes
 jouer joue joues joueur joueurs perdu sais pas quoi meilleur meilleurs persos main mains guide combo combos tier list liste
 conseil conseils aide aider bon bonne fort forte nul nulle debut debutant commencer comment pourquoi quand jsuis suis veux
-faut faire mieux plus moins rapide rapides coup coups""").split())
+faut faire mieux plus moins rapide rapides coup coups par pour sans chez ici la-bas""").split())
 
 # ------------------------------------------------------------------ index des persos
 _CHAR_KEYS: list[tuple[str, str]] = []      # (clé normalisée, id)
@@ -179,6 +179,7 @@ def find_moves(c: dict, q: str) -> list[list[str]]:
     scored = []
     for row in moves:
         labels = [row[0]] + ([row[1]] if c["g"] in "sgt" and len(row) > 1 else [])
+        labels += [l.split("(")[0].strip() for l in labels if "(" in l]   # « Up B (Dolphin Slash) » -> « Up B »
         best = 0.0
         for lab in labels:
             lk = move_key(lab)
@@ -187,7 +188,7 @@ def find_moves(c: dict, q: str) -> list[list[str]]:
                     continue
                 if w == lk:
                     best = max(best, 1.0)
-                elif len(w) >= 3 and (w in lk.split() or lk.startswith(w)):
+                elif len(w) >= 4 and (w in lk.split() or lk.startswith(w)):
                     best = max(best, 0.85)
                 else:
                     best = max(best, difflib.SequenceMatcher(None, w, lk).ratio() * 0.9)
@@ -604,8 +605,10 @@ def answer(question: str, ctx: Ctx | None = None, now: float = 0.0) -> Reply:
         prev = BYID[ctx.char]
         if games and prev["g"] not in games:
             chars = [c for c in ROSTER if c["g"] in games and squash(c["n"]) == squash(prev["n"])]
-        elif find_moves(prev, q) or (set(q.split()) & FOLLOW) or (it & {"frame", "fast", "safe", "tier", "guide", "combo", "video", "players", "stats", "similar"}):
-            chars = [prev]
+        elif (set(q.split()) & FOLLOW) or (len(q.split()) <= 3 and find_moves(prev, q)):
+            # vraie suite (« et son 2MK ? », « 2MK ? ») et rien d'autre de plus précis dans la question
+            if not (find_lex(q) or find_arch(q) or "beginner" in it or "define" in it):
+                chars = [prev]
 
     distinct = {c["id"][2:] for c in chars}
     if len(chars) >= 2 and len(distinct) >= 2:

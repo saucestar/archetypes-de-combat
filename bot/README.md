@@ -29,6 +29,8 @@ Il tourne entièrement en local, sans IA externe ni clé d'API. Ses réponses vi
 | « Amano, Ryu » | Ryu existe dans deux jeux : il demande lequel avec un menu |
 | Question floue | un menu des sujets les plus proches |
 
+**Personnalité** (`persona.py`) : Amano parle comme une idol des jeux de combat, pétillante et encourageante. Elle ouvre chaque réponse par une petite phrase avec un kaomoji (« Tadaa~ ! Le coup est décortiqué (*^▽^*) ») et termine par un encouragement (« Ganbatte en training mode ! ⭐ »). Elle répond aussi aux bonjours, aux mercis, aux compliments et à « t'es qui ? ». Seul le ton change : les chiffres, les tableaux et les liens restent exacts. Pour ajuster sa façon de parler, modifie les listes de phrases au début de `persona.py`.
+
 **Menus de choix** : seul l'auteur de la question peut s'en servir. Les autres reçoivent un message visible d'eux seuls. Les menus expirent au bout de 5 minutes.
 
 **Liens** : chaque réponse renvoie vers la page du site concernée (`SITE_URL`).

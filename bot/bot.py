@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import os
+import random
 import re
 import time
 
@@ -21,6 +22,7 @@ import discord
 from discord import ui
 
 import knowledge
+import persona
 from knowledge import Reply
 
 log = logging.getLogger("amano")
@@ -49,7 +51,7 @@ def build_embed(r: Reply, author: discord.abc.User) -> discord.Embed:
         e.add_field(name=name[:256], value=value[:1024] or "—", inline=frame)
     if r.thumb:
         e.set_thumbnail(url=site(r.thumb))
-    e.set_footer(text=f"Archétypes de Combat · question de {author.display_name}"[:200])
+    e.set_footer(text=persona.FOOTER.format(who=author.display_name)[:200])
     return e
 
 
@@ -73,7 +75,7 @@ class Menu(ui.View):
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.author_id:
-            await interaction.response.send_message("Ce menu est réservé à la personne qui a posé la question. Écris « Amano » suivi de ta propre question !", ephemeral=True)
+            await interaction.response.send_message(persona._fill(random.choice(persona.LOCKED)), ephemeral=True)
             return False
         return True
 
@@ -89,20 +91,33 @@ class Menu(ui.View):
     async def on_timeout(self):
         if self.message and getattr(self, "select", None):
             self.select.disabled = True
-            self.select.placeholder = "Menu expiré : repose ta question à Amano"
+            self.select.placeholder = persona.EXPIRED[:150]
             try:
                 await self.message.edit(view=self)
             except discord.HTTPException:
                 pass
 
 
+def help_reply() -> Reply:
+    r = knowledge.help_reply()
+    r.text = persona.help_text(r.text.split("Exemples :\n", 1)[-1])
+    r.color = 0xFF6FCF
+    return r
+
+
 def respond(question: str, key: tuple[int, int] | None = None) -> Reply:
+    """Répond avec la voix d'Amano : petite conversation, sinon recherche dans les données du site."""
+    talk = persona.smalltalk(question)
+    if talk:
+        return talk
     now = time.monotonic()
     ctx = _ctx.get(key) if key else None
     r = knowledge.answer(question, ctx, now)
     if key and r.char:
         _ctx[key] = knowledge.Ctx(r.char, now)
-    return r
+    if r.title == "Amano · aide":
+        return help_reply()
+    return persona.decorate(r)
 
 
 @bot.event
@@ -127,7 +142,7 @@ async def on_message(message: discord.Message):
         question = question.replace(f"<@{bot.user.id}>", " ").replace(f"<@!{bot.user.id}>", " ")
     question = question.strip(" ,:;!?.-\n")
     async with message.channel.typing():
-        r = respond(question, (message.channel.id, message.author.id)) if question else knowledge.help_reply()
+        r = respond(question, (message.channel.id, message.author.id)) if question else help_reply()
     view = Menu(r, message.author.id)
     sent = await message.reply(embed=build_embed(r, message.author), view=view, mention_author=False)
     view.message = sent
