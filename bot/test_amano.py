@@ -69,6 +69,16 @@ check("comment jouer contre un zoner", has("Zoner", "contrer"))
 check("tier list sf6", has("Tier list SF6", "Sagat"))
 check("meilleurs grapplers sur sf6", has("Grappler"))
 check("quel perso pour débuter sur sf6", has("Polyvalent", "SF6"))
+check("quel perso pour débuter sur melee", lambda r, t: "Marth" in t and "Fox" in t and not any(x in t for x in ("Yoshi", "Dr. Mario", "Game & Watch")))
+def top_half(r, t):
+    from knowledge import TIERS, BYID
+    ok = True
+    for c in r.choices:
+        name, game = c.label.rsplit(" (", 1)
+        cid = next(i for i, x in BYID.items() if x["n"] == name and TIERS["src"][i[0]] and game.startswith(__import__("knowledge").GAMES[i[0]]["n"]))
+        ok &= TIERS["c"][cid][1] <= TIERS["src"][cid[0]][2] / 2
+    return ok and bool(r.choices)
+check("par quel perso commencer", top_half)
 check("jsuis perdu je sais pas quoi jouer", has("Polyvalent"))
 check("un perso au hasard sur strive", has("hasard", "Strive"))
 check("iron man", has("Iron Man"))

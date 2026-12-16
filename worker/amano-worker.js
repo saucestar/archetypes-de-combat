@@ -455,17 +455,25 @@ function compareReply(B, a, ad, b, bd) {
   return r;
 }
 
+// Melee se joue beaucoup à la tier list : persos du haut du classement réputés accessibles, puis les plus exigeants
+const MELEE_EASY = ["m-marth", "m-sheik", "m-peach", "m-captainfalcon", "m-jigglypuff"];
+function beginnerPicks(B, g, n = 4) {
+  if (g === "m") return MELEE_EASY.map(id => B.BYID[id]).filter(Boolean).slice(0, n);
+  const size = (B.TIERLIST.src[g] || [null, null, 999])[2];
+  const top = B.ROSTER.filter(c => c.g === g && tierRank(B, c) <= size / 2).sort(byTier(B));
+  return [...top.filter(c => c.a === "poly"), ...top.filter(c => c.a !== "poly")].slice(0, n);
+}
 function beginnerReply(B, games) {
   const r = reply({ title: "Par quel perso commencer ?", color: 0x5BE08A, links: [["Les archétypes", "#archetypes"], ["Le guide de la frame data", "#guide"]] });
-  r.text = "Le plus simple pour apprendre : un perso **Polyvalent / Shoto**. Il a un outil pour chaque situation, donc il t'apprend les bases (neutral, anti-air, punish) sans te cacher derrière un gimmick. Mais le meilleur conseil reste de prendre un perso qui te plaît.";
+  r.text = "Prends un perso du **haut de la tier list** : tu progresses sans te battre contre ton propre perso. Parmi eux, un **Polyvalent / Shoto** est idéal pour apprendre les bases (neutral, anti-air, punish). Et surtout, choisis un perso qui te plaît !";
   const gg = games.length ? games : ORDER;
   for (const g of gg) {
-    const picks = B.ROSTER.filter(c => c.g === g && c.a === "poly").sort(byTier(B)).slice(0, 4);
-    if (picks.length) r.fields.push([B.GAMES[g].n, picks.map(c => c.n).join(", ")]);
+    const picks = beginnerPicks(B, g);
+    if (picks.length) r.fields.push([B.GAMES[g].n, picks.map(c => `${c.n} (${(B.TIERLIST.c[c.id] || [""])[0] || "#" + tierRank(B, c)})`).join(", ")]);
+    if (g === "m") r.fields.push(["Melee : à savoir", "Le jeu se joue beaucoup à la tier list. **Fox** et **Falco** sont les meilleurs, mais aussi les plus exigeants techniquement : vise-les une fois les bases acquises."]);
   }
   r.choicesPrompt = "Voir un de ces persos";
-  r.choices = gg.flatMap(g => B.ROSTER.filter(c => c.g === g && c.a === "poly").sort(byTier(B)).slice(0, 3)
-    .map(c => choice(`${c.n} (${B.GAMES[c.g].n})`, `guide ${c.n} ${GAME_NAMES[c.g]}`, B.ARCH[c.a].fr))).slice(0, 25);
+  r.choices = gg.flatMap(g => beginnerPicks(B, g, 3).map(c => choice(`${c.n} (${B.GAMES[c.g].n})`, `guide ${c.n} ${GAME_NAMES[c.g]}`, B.ARCH[c.a].fr))).slice(0, 25);
   return r;
 }
 

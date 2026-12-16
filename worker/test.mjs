@@ -64,6 +64,8 @@ await check("comment jouer contre un zoner", has("Zoner", "contrer"));
 await check("tier list sf6", has("Tier list SF6", "Sagat"));
 await check("meilleurs grapplers sur sf6", has("Grappler"));
 await check("quel perso pour débuter sur sf6", has("Polyvalent", "SF6"));
+await check("quel perso pour débuter sur melee", (r, t) => t.includes("Marth") && t.includes("Fox") && !["Yoshi", "Dr. Mario", "Game & Watch"].some(x => t.includes(x)));
+await check("par quel perso commencer", r => r.choices.length > 0 && r.choices.every(c => { const [name, game] = c.label.split(" ("); const ch = B.ROSTER.find(x => x.n === name && game.startsWith(B.GAMES[x.g].n)); return ch && B.TIERLIST.c[ch.id][1] <= B.TIERLIST.src[ch.g][2] / 2; }));
 await check("jsuis perdu je sais pas quoi jouer", has("Polyvalent"));
 await check("un perso au hasard sur strive", has("hasard", "Strive"));
 await check("iron man", has("Iron Man"));

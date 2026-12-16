@@ -559,19 +559,37 @@ def compare_reply(a_: dict, b_: dict) -> Reply:
     return r
 
 
+# Melee se joue beaucoup à la tier list : persos du haut du classement réputés accessibles, puis les plus exigeants
+MELEE_EASY = ["m-marth", "m-sheik", "m-peach", "m-captainfalcon", "m-jigglypuff"]
+MELEE_HARD = ["m-fox", "m-falco"]
+
+
+def beginner_picks(g: str, n: int = 4) -> list[dict]:
+    """Persos conseillés pour débuter : seulement la moitié haute de la tier list, polyvalents d'abord."""
+    if g == "m":
+        return [BYID[i] for i in MELEE_EASY][:n]
+    size = (TIERS["src"].get(g) or [None, None, 999])[2]
+    top = sorted((c for c in ROSTER if c["g"] == g and tier_rank(c) <= size / 2), key=tier_rank)
+    poly = [c for c in top if c["a"] == "poly"]
+    return (poly + [c for c in top if c["a"] != "poly"])[:n]
+
+
 def beginner_reply(games: list[str]) -> Reply:
     r = Reply(title="Par quel perso commencer ?", color=0x5BE08A, links=[("Les archétypes", "#archetypes"), ("Le guide de la frame data", "#guide")])
-    r.text = ("Le plus simple pour apprendre : un perso **Polyvalent / Shoto**. Il a un outil pour chaque situation, "
-              "donc il t'apprend les bases (neutral, anti-air, punish) sans te cacher derrière un gimmick. "
-              "Mais le meilleur conseil reste de prendre un perso qui te plaît.")
-    for g in (games or list("musgt")):
-        picks = sorted((c for c in ROSTER if c["g"] == g and c["a"] == "poly"), key=tier_rank)[:4]
-        if picks:
-            r.fields.append((GAMES[g]["n"], ", ".join(c["n"] for c in picks)))
+    r.text = ("Prends un perso du **haut de la tier list** : tu progresses sans te battre contre ton propre perso. "
+              "Parmi eux, un **Polyvalent / Shoto** est idéal pour apprendre les bases (neutral, anti-air, punish). "
+              "Et surtout, choisis un perso qui te plaît !")
     gg = games or list("musgt")
+    for g in gg:
+        picks = beginner_picks(g)
+        if picks:
+            r.fields.append((GAMES[g]["n"], ", ".join(f"{c['n']} ({(TIERS['c'].get(c['id']) or ['', ''])[0] or '#' + str(tier_rank(c))})" for c in picks)))
+        if g == "m":
+            r.fields.append(("Melee : à savoir", "Le jeu se joue beaucoup à la tier list. **Fox** et **Falco** sont les meilleurs, "
+                             "mais aussi les plus exigeants techniquement : vise-les une fois les bases acquises."))
     r.choices_prompt = "Voir un de ces persos"
     r.choices = [Choice(f"{c['n']} ({GAMES[c['g']]['n']})", f"guide {c['n']} {GAME_NAMES[c['g']]}", ARCH[c["a"]]["fr"])
-                 for g in gg for c in sorted((c for c in ROSTER if c["g"] == g and c["a"] == "poly"), key=tier_rank)[:3]][:25]
+                 for g in gg for c in beginner_picks(g, 3)][:25]
     return r
 
 
