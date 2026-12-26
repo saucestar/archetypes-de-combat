@@ -50,6 +50,44 @@ OUTRO = {
 # petite conversation (hors jeux de combat) : mêmes règles que la version Cloudflare, lues dans worker/amano-worker.js
 _JS = (Path(__file__).resolve().parent.parent / "worker" / "amano-worker.js").read_text(encoding="utf-8")
 TALK = json.loads(_JS[_JS.index("/*TALK*/") + 8:_JS.index("/*FIN TALK*/")])
+# réponses en anglais (même bloc que la version Cloudflare) ; les remplacements « $1 » deviennent « \g<1> » en Python
+EN = json.loads(_JS[_JS.index("/*LANG_EN*/") + 11:_JS.index("/*FIN LANG_EN*/")])
+EN_UI = [(re.compile(p), re.sub(r"\$(\d)", r"\\g<\1>", r)) for p, r in EN["ui"]]
+_EN_WORDS = set(_JS[_JS.index("const EN_WORDS = new Set((") + 26:_JS.index(').split(" "));', _JS.index("const EN_WORDS"))].replace('"', "").replace("+", " ").split())
+_FR_WORDS = set(_JS[_JS.index("const FR_WORDS = new Set((") + 26:_JS.index(').split(" "));', _JS.index("const FR_WORDS"))].replace('"', "").replace("+", " ").split())
+
+
+def detect_lang(question: str) -> str:
+    """Langue de la question : "en" si elle a plus de mots anglais que français, sinon "fr" (par défaut)."""
+    ws = norm(question.replace("'", " ")).split()
+    return "en" if sum(w in _EN_WORDS for w in ws) > sum(w in _FR_WORDS for w in ws) else "fr"
+
+
+def english(r: Reply) -> Reply:
+    """Traduit en anglais les libellés d'une réponse (le texte du site reste en français)."""
+    from knowledge import SITE, VS_TIPS
+    archs = sorted(((a["fr"], a["en"]) for a in SITE["A"]), key=lambda x: -len(x[0]))
+    vs = {v: EN["vs"][k] for k, v in VS_TIPS.items()}
+
+    def tr(t):
+        if not t:
+            return t
+        if t in vs:
+            return vs[t]
+        for rx, to in EN_UI:
+            t = rx.sub(to, t)
+        for fr, en in archs:
+            t = t.replace(fr, en)
+        return t
+    r.title, r.text, r.choices_prompt = tr(r.title), tr(r.text), tr(r.choices_prompt)
+    r.fields = [(tr(k), tr(v)) for k, v in r.fields]
+    r.links = [(tr(l), u) for l, u in r.links]
+    for c in r.choices:
+        c.label, c.description, c.query = tr(c.label), tr(c.description), ("en:" + c.query)[:100]
+    if r.color in (0x38C7FF, 0xB07CFF) and " vs " not in r.title and EN["lexnote"] not in r.text:
+        r.text = re.sub(r"(\n\n\*[^*\n]+\*)?$", lambda m: "\n\n" + EN["lexnote"] + (m.group(1) or ""), r.text, count=1)
+    r.lang = "en"
+    return r
 
 HELP_INTRO = "Salut, moi c'est **Amano**. Écris « Amano » suivi de ta question (en français ou en anglais). Par exemple :\n"
 
@@ -57,6 +95,7 @@ LOCKED = ["Ce menu, c'est pas le tien 👀 Écris « Amano » avec ta question e
           "Pas touche, c'est le menu de quelqu'un d'autre. Pose ta question et j'en fais un pour toi."]
 EXPIRED = "Ce menu a expiré. Repose ta question."
 FOOTER = "Amano · Archétypes de Combat · pour {who}"
+FOOTER_EN = "Amano · Archétypes de Combat · for {who}"
 
 
 def _fill(t: str, **kw) -> str:
@@ -88,27 +127,32 @@ def kind_of(r: Reply) -> str:
     return "other"
 
 
-def outro_for(kind: str, r: Reply, rand=random.random) -> str:
+def outro_for(kind: str, r: Reply, rand=random.random, lang: str = "fr") -> str:
     if rand() >= OUTRO_CHANCE:
         return ""
-    pool = OUTRO["punish"] if kind == "frame" and "**punissable**" in r.text else OUTRO.get(kind, [])
+    o = EN["outro"] if lang == "en" else OUTRO
+    pool = o["punish"] if kind == "frame" and "**punissable**" in r.text else o.get(kind, [])
     return "\n\n*" + random.choice(pool) + "*" if pool else ""
 
 
-def decorate(r: Reply, rand=random.random) -> Reply:
+def decorate(r: Reply, rand=random.random, lang: str = "fr") -> Reply:
     """Ajoute la voix d'Amano autour de la réponse, sans toucher aux données."""
     kind = kind_of(r)
     name = r.title.split(" · ")[0] if r.title else "ce perso"
-    intro = _fill(random.choice(INTRO.get(kind, INTRO["other"])), name=name)
+    intros = EN["intro"] if lang == "en" else INTRO
+    intro = _fill(random.choice(intros.get(kind, intros["other"])), name=name)
     body = re.sub(r"^(Je ne suis pas sûr d'avoir compris\. |Ce nom existe dans plusieurs jeux\. |Plusieurs coups correspondent[^.]*\. )", "", r.text)
     body = body.replace("Tu cherches l'un de ces sujets ?", "Choisis dans le menu juste en dessous.")
-    outro = "" if kind in ("choices", "ambig") else outro_for(kind, r, rand)
+    outro = "" if kind in ("choices", "ambig") else outro_for(kind, r, rand, lang)
     r.text = f"{intro}\n{body}".strip() + outro
     return r
 
 
-def _talk_fill(t: str) -> str:
+def _talk_fill(t: str, lang: str = "fr") -> str:
     now = datetime.now(ZoneInfo("Europe/Paris"))
+    if lang == "en":
+        return (t.replace("{time}", now.strftime("%H:%M")).replace("{date}", now.strftime("%A, %d %B %Y"))
+                 .replace("{coin}", random.choice(["Heads", "Tails"])).replace("{dice}", str(random.randint(1, 6))))
     days = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
     months = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
     return (t.replace("{time}", f"{now.hour} h {now.minute:02d}")
@@ -120,19 +164,20 @@ def _talk(text: str, **kw) -> Reply:
     return Reply(text=text, color=0xFF6FCF, **kw)
 
 
-def pick_between(question: str) -> Reply | None:
+def pick_between(question: str, lang: str = "fr") -> Reply | None:
     """« choisis entre X et Y », « tu préfères X ou Y ? », « pick X or Y » : Amano tranche."""
     m = re.search(r"(?:choisis|choisi|choose|pick|tu pr[ée]f[èe]res?|t pr[ée]f[èe]res?|you prefer|plut[ôo]t)\s*(?:entre|between|:)?\s+(.{1,40}?)\s+(?:ou|or|et|and)\s+(.{1,40}?)\s*[?!.]*$",
                   question.strip(), re.I)
     if not m:
         return None
     x = re.sub(r"^(?:le|la|les|l'|un|une|des|du|the|a|an)\s+", "", random.choice([m[1], m[2]]), flags=re.I).strip()
-    t = random.choice(TALK["extra"]["pick"]).replace("{x}", x)
+    t = random.choice((EN if lang == "en" else TALK)["extra"]["pick"]).replace("{x}", x)
     return _talk(t[0].upper() + t[1:])
 
 
-def smalltalk(question: str) -> Reply | None:
+def smalltalk(question: str, lang: str | None = None) -> Reply | None:
     """Bonjours, mercis, blagues, heure, humeur… (français ou anglais). None si c'est une vraie question de jeu."""
+    lang = lang or detect_lang(question)
     q0 = norm(question)
     q1 = frenchify(q0)
     if not q0:
@@ -145,13 +190,16 @@ def smalltalk(question: str) -> Reply | None:
         if fgc and not r.get("fgc"):
             continue
         if any(q0 == p or q1 == p for p in r.get("exact", [])) or any(has_phrase(q0, p) or has_phrase(q1, p) for p in r.get("any", [])):
-            return _talk(_talk_fill(random.choice(r["say"])), title=r.get("title", ""), links=[tuple(x) for x in r.get("links", [])])
-    return None if fgc else pick_between(question)
+            say = EN["talk"].get(r["id"]) if lang == "en" else None
+            t = _talk(_talk_fill(random.choice(say or r["say"]), lang), title=r.get("title", ""), links=[tuple(x) for x in r.get("links", [])])
+            return english(t) if lang == "en" else t
+    return None if fgc else pick_between(question, lang)
 
 
-def casual(question: str) -> Reply:
+def casual(question: str, lang: str | None = None) -> Reply:
     """Phrase banale sans rapport avec le jeu, que rien n'a reconnue : réponse naturelle plutôt qu'un menu."""
-    q, raw, ex = norm(question), question.strip(), TALK["extra"]
+    lang = lang or detect_lang(question)
+    q, raw, ex = norm(question), question.strip(), (EN if lang == "en" else TALK)["extra"]
     if re.match(r"(est ce qu|tu penses qu|tu crois qu|c est vrai qu|do you think|is it|should i|will i|can i|am i|are you|is he|is she)", q):
         return _talk(random.choice(ex["8ball"]))
     if re.match(r"(tu aimes|t aimes|tu kiffes|t kiffes|tu adores|do you like|you like)(?![a-z0-9])", q):

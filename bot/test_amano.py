@@ -107,7 +107,7 @@ check("un truc qui saute partout avec des projectiles", lambda r, t: bool(r.choi
 # personnalité (persona.py) : petite conversation et voix d'Amano autour des données
 import persona
 for q, want in [("salut", ""), ("hello", ""), ("merci !", ""), ("thanks", ""), ("t'es trop mignonne", ""), ("t'es qui ?", "19 ans"),
-                ("who are you", "19 ans"), ("quoi ?", "Quoicoubeh"), ("t'es nulle", "")]:
+                ("who are you", "19"), ("quoi ?", "Quoicoubeh"), ("t'es nulle", "")]:
     r = persona.smalltalk(q)
     good = bool(r) and want in r.text and not re.search(r"idol|~|ω|✧", r.text)
     FAILS.extend([] if good else [q]); print(("OK  " if good else "ÉCHEC"), q, "→", r.text[:60] if r else None)
@@ -133,6 +133,17 @@ for q in ("tu connais Angèle ?", "il fait beau aujourd'hui", "mon chat est mala
     r = _bot.respond(q)
     good = not r.choices and r.color == 0xFF6FCF
     FAILS.extend([] if good else ["hors sujet " + q]); print(("OK  " if good else "ÉCHEC"), "hors sujet sans menu :", q, "→", r.text[:50])
+# réponses en anglais
+for q, want in [("how are you", None), ("is ryu 2HP safe in sf6", "punishable"), ("who should i play in melee", "Which character"), ("do you know Taylor Swift?", None)]:
+    r = _bot.respond(q)
+    t = " ".join([r.title, r.text] + [f"{k} {v}" for k, v in r.fields])
+    good = r.lang == "en" and (not want or want in t) and "en garde" not in t
+    FAILS.extend([] if good else ["anglais " + q]); print(("OK  " if good else "ÉCHEC"), "en anglais :", q, "→", t[:60].replace(chr(10), " "))
+r = _bot.respond("en:guide Marth Smash Melee")
+good = r.lang == "en" and r.title.startswith("Marth") and "Several moves" not in r.text
+FAILS.extend([] if good else ["menu anglais"]); print(("OK  " if good else "ÉCHEC"), "choix d'un menu anglais →", r.title)
+good = _bot.respond("le 2HP de ryu sf6 est safe ?").lang == "fr"
+FAILS.extend([] if good else ["reste en français"]); print(("OK  " if good else "ÉCHEC"), "une question en français reste en français")
 # couleurs du pseudo
 import colors
 for q, want in [("mets moi en bleu marine", (4, 0)), ("je veux la couleur rouge pastel", (0, 3)), ("give me light green color", (3, 2)),

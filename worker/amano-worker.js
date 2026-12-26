@@ -131,7 +131,7 @@ const SMS = {
 const STRENGTH = { faible: "l", leger: "l", legere: "l", petit: "l", petite: "l", moyen: "m", moyenne: "m", fort: "h", forte: "h", lourd: "h", lourde: "h", gros: "h" };
 const POSTURE = { debout: "5", accroupi: "2", accroupie: "2", baisse: "2", baissee: "2", bas: "2", saute: "j", sautant: "j", saut: "j", air: "j" };
 // anglais : tournures ramenées à leur équivalent français, compris par le reste du moteur (l'ordre compte)
-const EN = [
+const EN_RULES = [
   [/(?<![a-z0-9])(?:standing|stand|st|s) (light|medium|heavy|lp|mp|hp|lk|mk|hk)/g, "debout $1"],
   [/(?<![a-z0-9])(?:crouching|crouch|cr) (light|medium|heavy|lp|mp|hp|lk|mk|hk)/g, "accroupi $1"],
   [/(?<![a-z0-9])(?:jumping|jump) (light|medium|heavy|lp|mp|hp|lk|mk|hk)/g, "saut $1"],
@@ -154,7 +154,7 @@ const EN = [
 ];
 /** Traduit l'anglais et le français parlé (« c koi », « poing moyen accroupi », « cr mk », « what is a frame trap ») vers ce que le moteur comprend. */
 function frenchify(q) {
-  for (const [re, to] of EN) q = q.replace(re, to);
+  for (const [re, to] of EN_RULES) q = q.replace(re, to);
   q = words(q).map(w => (w in SMS ? SMS[w] : w)).filter(Boolean).join(" ");
   q = q.replace(/(?<![a-z0-9])c (quoi|koi)(?![a-z0-9])/g, "c est quoi").replace(/(?<![a-z0-9])c qui(?![a-z0-9])/g, "c est qui")
     .replace(/(?<![a-z0-9])(?:en l air|en saut)(?![a-z0-9])/g, "saut").replace(/(?<![a-z0-9])en bas(?![a-z0-9])/g, "bas")
@@ -289,7 +289,7 @@ function findMoves(B, c, cd, q) {
   if (!moves.length) return [];
   let raw = q;
   for (const [k, cid] of B.CHAR_KEYS) if (cid === c.id) raw = raw.replace(phraseRe(k), " ");
-  for (const al of GAME_ALIASES[c.g]) raw = raw.replace(phraseRe(norm(al)), " ");
+  for (const al of [...GAME_ALIASES[c.g]].sort((x, y) => y.length - x.length)) raw = raw.replace(phraseRe(norm(al)), " ");
   const ws = words(raw).filter(w => !STOP.has(w));
   if (!ws.length) return [];
   const cands = new Set([...ws, ...pairs(ws).map(([a, b]) => a + b), ws.join("")].filter(w => w.length >= 2).map(moveKey));
@@ -585,7 +585,7 @@ function fallback(B, q, games) {
     for (const k of closeMatches(w, B.SQ_KEYS, 3, 0.72))
       for (const [kk, cid] of B.CHAR_KEYS)
         if (kk.replace(/ /g, "") === k && !seen.has(cid)) {
-          seen.add(cid); fuzzyChar = true;
+          seen.add(cid); if (ratio(w, k) >= 0.8) fuzzyChar = true;
           const c = B.BYID[cid];
           r.choices.unshift(choice(`${c.n} (${B.GAMES[c.g].n})`, `${c.n} ${GAME_NAMES[c.g]}`, B.ARCH[c.a].fr));
         }
@@ -739,6 +739,837 @@ const TALK = /*TALK*/{"rules": [
 {"id": "piece", "any": ["pile ou face", "coin flip", "flip a coin", "lance une piece"], "say": ["{coin} !"]},
 {"id": "de", "any": ["lance un de", "lance le de", "roll a dice", "roll a die", "roll the dice", "un chiffre au hasard", "un nombre au hasard"], "say": ["🎲 {dice}."]}
 ], "extra": {"8ball": ["Oui, clairement.", "Franchement ? Non.", "Peut-être… redemande-moi après mon café.", "Askip oui.", "J'ai envie de dire oui, mais je suis pas sûre.", "Grave.", "Non, et c'est pas négociable.", "Aucune idée, mais je te soutiens."], "like": ["J'aime bien, ouais. Mais moins que les jeux de combat.", "Honnêtement ? Ça dépend des jours.", "Pas trop mon délire, mais chacun son truc."], "pick": ["{x}, sans hésiter.", "Je dirais {x}.", "{x}. Ne me demande pas pourquoi.", "Facile : {x}."], "statement": ["Ah ouais ? Raconte.", "Ok, je note 😌", "Intéressant. Et du coup ?"], "question": ["Bonne question. Aucune idée 😅 Moi, mon truc, c'est les jeux de combat.", "Là tu me poses une colle. Demande-moi plutôt un perso ou un coup, je suis meilleure là-dedans.", "Hmm, je sais pas trop. Par contre, si tu veux la frame data de quelqu'un, je suis là."], "other": ["Ah ouais ? Raconte.", "Ok, je t'écoute 👀", "Je vois. Et du coup ?", "Hmm, d'accord. Dis-m'en plus."]}}/*FIN TALK*/;
+// réponses en anglais quand la question est en anglais : textes d'Amano et libellés du moteur (les contenus du site restent en français).
+// Lu aussi par bot/persona.py : garder du JSON pur entre les marqueurs.
+const EN = /*LANG_EN*/{
+ "ui": [
+  [
+   "Non classé dans la (.+?) \\((.+?)\\)\\.",
+   "Not ranked in the $1 ($2)."
+  ],
+  [
+   "Tier \\*\\*(\\S+?)\\*\\*, #(\\d+) sur (\\d+)",
+   "Tier **$1**, #$2 of $3"
+  ],
+  [
+   "#(\\d+) sur (\\d+)",
+   "#$1 of $2"
+  ],
+  [
+   "13e tier list de la communauté",
+   "13th community tier list"
+  ],
+  [
+   "tier list LumiRank n°(\\d+)",
+   "LumiRank tier list #$1"
+  ],
+  [
+   "tier list communautaire d'EventHubs \\(votes des joueurs\\)",
+   "EventHubs community tier list (player votes)"
+  ],
+  [
+   "publiée le ",
+   "published "
+  ],
+  [
+   "votes relevés le ",
+   "votes collected on "
+  ],
+  [
+   ", toujours la dernière en date",
+   ", still the latest one"
+  ],
+  [
+   "(\\d{1,2}) janvier (\\d{4})",
+   "January $1, $2"
+  ],
+  [
+   "(\\d{1,2}) février (\\d{4})",
+   "February $1, $2"
+  ],
+  [
+   "(\\d{1,2}) mars (\\d{4})",
+   "March $1, $2"
+  ],
+  [
+   "(\\d{1,2}) avril (\\d{4})",
+   "April $1, $2"
+  ],
+  [
+   "(\\d{1,2}) mai (\\d{4})",
+   "May $1, $2"
+  ],
+  [
+   "(\\d{1,2}) juin (\\d{4})",
+   "June $1, $2"
+  ],
+  [
+   "(\\d{1,2}) juillet (\\d{4})",
+   "July $1, $2"
+  ],
+  [
+   "(\\d{1,2}) août (\\d{4})",
+   "August $1, $2"
+  ],
+  [
+   "(\\d{1,2}) septembre (\\d{4})",
+   "September $1, $2"
+  ],
+  [
+   "(\\d{1,2}) octobre (\\d{4})",
+   "October $1, $2"
+  ],
+  [
+   "(\\d{1,2}) novembre (\\d{4})",
+   "November $1, $2"
+  ],
+  [
+   "(\\d{1,2}) décembre (\\d{4})",
+   "December $1, $2"
+  ],
+  [
+   " : c'est toi qui as l'avantage, l'adversaire doit respecter\\.",
+   ": you have the advantage, your opponent has to respect it."
+  ],
+  [
+   " : léger désavantage mais \\*\\*safe\\*\\*, rien de garanti ne le punit\\.",
+   ": slight disadvantage but **safe**, nothing is guaranteed to punish it."
+  ],
+  [
+   " : \\*\\*punissable\\*\\*, un coup de (\\d+)f ou moins le punit à coup sûr\\.",
+   ": **punishable**, any move with $1f startup or less punishes it for sure."
+  ],
+  [
+   "\\*\\* en garde",
+   "** on block"
+  ],
+  [
+   "\\*\\* au bouclier",
+   "** on shield"
+  ],
+  [
+   "Plusieurs coups correspondent pour \\*\\*(.+?)\\*\\*\\. Lequel \\?",
+   "Several moves match for **$1**. Which one?"
+  ],
+  [
+   "Ce nom existe dans plusieurs jeux\\. Lequel \\?",
+   "This name exists in several games. Which one?"
+  ],
+  [
+   "Lequel \\?",
+   "Which one?"
+  ],
+  [
+   "^Choisis le coup$",
+   "Pick the move"
+  ],
+  [
+   "^Choisis le jeu$",
+   "Pick the game"
+  ],
+  [
+   "Frame data de \\*\\*(.+?)\\*\\* \\((.+?)\\)\\.",
+   "Frame data for **$1** ($2)."
+  ],
+  [
+   "Combos de \\*\\*(.+?)\\*\\*, du plus simple au plus dur :",
+   "**$1**'s combos, from easiest to hardest:"
+  ],
+  [
+   "^Tous les combos \\(wiki\\)$",
+   "All combos (wiki)"
+  ],
+  [
+   "Pas de combos référencés pour \\*\\*(.+?)\\*\\* sur le site\\. Regarde les vidéos de sa fiche\\.",
+   "No combos listed for **$1** on the site. Check the videos on their page."
+  ],
+  [
+   "^Vidéo de combos$",
+   "Combo video"
+  ],
+  [
+   "Pas de vidéos référencées\\.",
+   "No videos listed."
+  ],
+  [
+   "Stats de \\*\\*(.+?)\\*\\*\\.",
+   "**$1**'s stats."
+  ],
+  [
+   "Pas de stats pour ce perso\\.",
+   "No stats for this character."
+  ],
+  [
+   "\\*\\*(.+?)\\*\\* est un perso \\*\\*(.+?)\\*\\*\\. D'autres persos du même style :",
+   "**$1** is a **$2** character. Others with the same style:"
+  ],
+  [
+   "Les coups de \\*\\*(.+?)\\*\\* les plus punissables en garde :",
+   "**$1**'s most punishable moves on block:"
+  ],
+  [
+   "Pas de données de garde pour ce jeu\\.",
+   "No block data for this game."
+  ],
+  [
+   "Pas de joueurs référencés\\.",
+   "No players listed."
+  ],
+  [
+   "Pas de tier list pour ce jeu\\.",
+   "No tier list for this game."
+  ],
+  [
+   "^Points forts \\(d'après le wiki\\)$",
+   "Strengths (according to the wiki)"
+  ],
+  [
+   "^Points forts \\(d'après (.+?)\\)$",
+   "Strengths (according to $1)"
+  ],
+  [
+   "^Points faibles$",
+   "Weaknesses"
+  ],
+  [
+   "^Coups les plus rapides$",
+   "Fastest moves"
+  ],
+  [
+   "Coup le plus rapide : ",
+   "Fastest move: "
+  ],
+  [
+   "^Tuto vidéo$",
+   "Video tutorial"
+  ],
+  [
+   "^Les plus sûrs au bouclier$",
+   "Safest on shield"
+  ],
+  [
+   "^Les plus sûrs en garde$",
+   "Safest on block"
+  ],
+  [
+   "^Plus sur (.+)$",
+   "More about $1"
+  ],
+  [
+   "^Comment le jouer$",
+   "How to play them"
+  ],
+  [
+   "^Ses combos$",
+   "Their combos"
+  ],
+  [
+   "^Tutos vidéo$",
+   "Video tutorials"
+  ],
+  [
+   "^Ses top players$",
+   "Top players"
+  ],
+  [
+   "^Ses coups punissables$",
+   "Punishable moves"
+  ],
+  [
+   "^Persos similaires$",
+   "Similar characters"
+  ],
+  [
+   "Selon la tier list, \\*\\*(.+?)\\*\\* est mieux classé\\. Mais un matchup se joue surtout à la maîtrise\\.",
+   "According to the tier list, **$1** ranks higher. But a matchup is mostly about skill."
+  ],
+  [
+   "^Contre (.+)$",
+   "Against $1"
+  ],
+  [
+   "^Par quel perso commencer \\?$",
+   "Which character should I start with?"
+  ],
+  [
+   "Prends un perso du \\*\\*haut de la tier list\\*\\* : tu progresses sans te battre contre ton propre perso\\. Parmi eux, un \\*\\*(.+?)\\*\\* est idéal pour apprendre les bases \\(neutral, anti-air, punish\\)\\. Et surtout, choisis un perso qui te plaît !",
+   "Pick a character from the **top of the tier list**: you improve without fighting against your own character. Among them, an **$1** is ideal to learn the basics (neutral, anti-air, punish). And above all, pick a character you like!"
+  ],
+  [
+   "^Les archétypes$",
+   "Archetypes"
+  ],
+  [
+   "^Le guide de la frame data$",
+   "Frame data guide"
+  ],
+  [
+   "^Melee : à savoir$",
+   "Melee: good to know"
+  ],
+  [
+   "Le jeu se joue beaucoup à la tier list\\. \\*\\*Fox\\*\\* et \\*\\*Falco\\*\\* sont les meilleurs, mais aussi les plus exigeants techniquement : vise-les une fois les bases acquises\\.",
+   "The game is very tier-list driven. **Fox** and **Falco** are the best, but also the most technically demanding: go for them once you have the basics down."
+  ],
+  [
+   "^Voir un de ces persos$",
+   "See one of these characters"
+  ],
+  [
+   "^Comment le contrer$",
+   "How to beat it"
+  ],
+  [
+   "^Toutes les fiches$",
+   "All character pages"
+  ],
+  [
+   "Source : ",
+   "Source: "
+  ],
+  [
+   "^Voir un perso$",
+   "See a character"
+  ],
+  [
+   "Je ne suis pas sûr d'avoir compris\\. Tu cherches l'un de ces sujets \\?",
+   "Not sure I got that. Are you looking for one of these?"
+  ],
+  [
+   "Choisis dans le menu juste en dessous\\.",
+   "Pick from the menu just below."
+  ],
+  [
+   "^Choisis ce que tu cherches$",
+   "Pick what you're looking for"
+  ],
+  [
+   "^Lexique : ",
+   "Glossary: "
+  ],
+  [
+   "^Archétype : ",
+   "Archetype: "
+  ],
+  [
+   "^Par quel perso commencer \\?$",
+   "Which character to start with?"
+  ],
+  [
+   "^Conseils pour débuter$",
+   "Tips for beginners"
+  ],
+  [
+   "^Les 9 familles de persos$",
+   "The 9 character families"
+  ],
+  [
+   "^Un perso au hasard$",
+   "A random character"
+  ],
+  [
+   "^Laisse le hasard choisir$",
+   "Let chance decide"
+  ],
+  [
+   "^Ouvrir le site$",
+   "Open the site"
+  ],
+  [
+   "^Le site$",
+   "The site"
+  ],
+  [
+   "🎲 Le hasard a choisi \\*\\*(.+?)\\*\\* \\((.+?)\\)\\.",
+   "🎲 Chance picked **$1** ($2)."
+  ],
+  [
+   "Choisis un format \\(BO3, BO5, FT3 à FT10\\) et un jeu : une roulette tire le perso de chaque joueur à chaque partie\\.",
+   "Pick a format (BO3, BO5, FT3 to FT10) and a game: a roulette picks each player's character for every game."
+  ],
+  [
+   "^Lancer un set$",
+   "Start a set"
+  ],
+  [
+   "^Les persos de (.+)$",
+   "$1 characters"
+  ],
+  [
+   "^Fiche de (.+)$",
+   "$1's page"
+  ],
+  [
+   "^Archétype (.+)$",
+   "$1 archetype"
+  ],
+  [
+   "Archétype \\*\\*",
+   "Archetype **"
+  ],
+  [
+   "^Guide wiki$",
+   "Wiki guide"
+  ],
+  [
+   "^Lexique complet$",
+   "Full glossary"
+  ],
+  [
+   "^Aussi appelé$",
+   "Also called"
+  ],
+  [
+   "^Voir aussi$",
+   "See also"
+  ],
+  [
+   "^C'est quoi : ",
+   "What is: "
+  ],
+  [
+   "^Voir une notion liée$",
+   "See a related term"
+  ],
+  [
+   "^Dégâts$",
+   "Damage"
+  ],
+  [
+   "^Niveau$",
+   "Hit level"
+  ],
+  [
+   "^Vitalité$",
+   "Health"
+  ],
+  [
+   "^Marche avant$",
+   "Forward walk"
+  ],
+  [
+   "^Marche arrière$",
+   "Back walk"
+  ],
+  [
+   "^Distance dash avant$",
+   "Forward dash distance"
+  ],
+  [
+   "^Durée de saut$",
+   "Jump duration"
+  ],
+  [
+   "^Portée de chope$",
+   "Throw range"
+  ],
+  [
+   "^Poids$",
+   "Weight"
+  ],
+  [
+   "^Vitesse de course$",
+   "Run speed"
+  ],
+  [
+   "^Vitesse de marche$",
+   "Walk speed"
+  ],
+  [
+   "^Vitesse aérienne$",
+   "Air speed"
+  ],
+  [
+   "^Chute / chute rapide$",
+   "Fall / fast fall"
+  ],
+  [
+   "^Hors bouclier \\((.+)\\)$",
+   "Out of shield ($1)"
+  ]
+ ],
+ "vs": {
+  "poly": "No big weakness: play to your strengths and punish their projectiles and missed anti-airs.",
+  "rush": "Stay calm on defense, learn which of their moves are punishable on block, and break their rhythm with your fast moves; don't let them run their offense.",
+  "zone": "Walk forward step by step without random jumps and learn to get past their projectiles: once you're in, they struggle.",
+  "grap": "Stay at mid-range, respect their throw range and punish their approaches; up close, jump or back off when they go for the grab.",
+  "foot": "Don't throw out moves at their range: they want to whiff punish you. Change the spacing or whiff punish them back.",
+  "heavy": "They're slow: pressure them and punish their big whiffed moves, but careful, they win fast off a single opening.",
+  "set": "Don't let them set up their traps, stay aggressive and avoid getting knocked down: their strength is the offense on your wake-up.",
+  "pup": "Hit the character when the partner is far away and watch out for attacks from both sides at once.",
+  "stance": "Track which mode or stance is active and its openings; wait for an install to end before taking risks."
+ },
+ "intro": {
+  "frame": [
+   "Here's what it looks like:",
+   "The numbers:",
+   "Here:",
+   ""
+  ],
+  "char": [
+   "{name}, good pick.",
+   "Ok, {name}.",
+   "So, {name}:",
+   ""
+  ],
+  "compare": [
+   "Ok, here they are side by side.",
+   "Head to head:"
+  ],
+  "lex": [
+   "",
+   "So:",
+   "Easy one."
+  ],
+  "arch": [
+   "",
+   "The playstyle in short:"
+  ],
+  "tier": [
+   "The current ranking:",
+   ""
+  ],
+  "beginner": [
+   "Welcome to the FGC!",
+   "Good question, and the answer is simpler than you'd think."
+  ],
+  "choices": [
+   "Not sure I got that, what do you mean?",
+   "Hmm, a few options here.",
+   "Did you mean one of these?"
+  ],
+  "ambig": [
+   "There are several with that name. Which one?",
+   "Several games have this character, which one?"
+  ],
+  "random": [
+   ""
+  ],
+  "other": [
+   ""
+  ]
+ },
+ "outro": {
+  "frame": [
+   "If it's minus on block and you spam it, that's a skill issue, not a character problem.",
+   "Lab it for 10 minutes and you're set.",
+   "Remember it, punishing at the right time is +1000 aura."
+  ],
+  "punish": [
+   "Long story short: on block, you're cooked.",
+   "Spamming it on block? We're not here to suffer."
+  ],
+  "char": [
+   "Training mode is waiting, good luck.",
+   "Main them seriously and watch your rank climb.",
+   "Solid character. Go for it."
+  ],
+  "compare": [
+   "Spoiler: the winner is whoever plays better.",
+   "The tier list isn't an excuse. Well, a little."
+  ],
+  "lex": [
+   "Now you can drop it at parties. Or not.",
+   "There, you learned a word, round of applause."
+  ],
+  "tier": [
+   "Your main is at the bottom? Skill issue, not tier issue.",
+   "Take it with a grain of salt. Players matter more than the list."
+  ],
+  "beginner": [
+   "Most of all, pick the one you want to play. The rest comes with time.",
+   "You'll get bodied at first, that's normal. Everyone's been there."
+  ],
+  "arch": [
+   "Every style has its victims. Pick your side."
+  ],
+  "random": [
+   "Chance has spoken, no arguing.",
+   "No refunds."
+  ],
+  "other": []
+ },
+ "help": "Hi, I'm **Amano**. Type **/amano** followed by your question (in English or French), or just write « Amano » in a message. For example:\n• /amano frame data of Ryu's 5MP in SF6 — then « and his 2MK? »\n• /amano is Mario's fsmash safe in Ultimate?\n• /amano Sol combos in Strive · Jin tutorials in Tekken\n• /amano Fox or Falco in Melee? · how to beat a zoner?\n• /amano who should I play in SF6?\n• /amano characters like Ryu · Bowser's weight in Ultimate\n• /amano what is a frame trap? · SF6 tier list\n• /couleur to change the color of your name",
+ "extra": {
+  "8ball": [
+   "Yes, definitely.",
+   "Honestly? No.",
+   "Maybe… ask me again after my coffee.",
+   "Apparently yes.",
+   "I want to say yes, but I'm not sure.",
+   "Totally.",
+   "No, and that's non-negotiable.",
+   "No idea, but I support you."
+  ],
+  "like": [
+   "Yeah, I like it. Less than fighting games though.",
+   "Honestly? Depends on the day.",
+   "Not really my thing, but you do you."
+  ],
+  "pick": [
+   "{x}, no hesitation.",
+   "I'd say {x}.",
+   "{x}. Don't ask me why.",
+   "Easy: {x}."
+  ],
+  "statement": [
+   "Oh really? Tell me more.",
+   "Ok, noted 😌",
+   "Interesting. And then?"
+  ],
+  "question": [
+   "Good question. No idea 😅 My thing is fighting games.",
+   "You got me there. Ask me about a character or a move instead, I'm better at that.",
+   "Hmm, not sure. But if you want someone's frame data, I'm here."
+  ],
+  "other": [
+   "Oh really? Tell me more.",
+   "Ok, I'm listening 👀",
+   "I see. And then?",
+   "Hmm, ok. Tell me more."
+  ]
+ },
+ "talk": {
+  "detresse": [
+   "That sounds really heavy, and I'm glad you said it. Please talk to someone you trust, or call a crisis line: **3114** in France (free, 24/7), **988** in the US. In an emergency, call **112**. You're not alone."
+  ],
+  "quoi": [
+   "Quoicoubeh. Sorry, French TikTok joke, I couldn't help it. What did you want to know?"
+  ],
+  "quoicoubeh": [
+   "You fell into your own trap there.",
+   "Quoicoubeh. There, we're even."
+  ],
+  "merci": [
+   "You're welcome!",
+   "Anytime, come back whenever.",
+   "No worries 🫡"
+  ],
+  "insulte": [
+   "Ratio. Ok, seriously, what's wrong?",
+   "Ok. Do you want an answer or just a hug?"
+  ],
+  "taistoi": [
+   "Ok, I'll shut up 🤐 (But I'll be back if you call me.)",
+   "Message received. Radio silence."
+  ],
+  "compliment": [
+   "Stop, you'll make me blush. So, did you have a question?",
+   "Thanks, I'll take it. +100 aura for you.",
+   "That's sweet. I'm writing it down somewhere."
+  ],
+  "amour": [
+   "I appreciate you a lot. Within my capabilities as a bot.",
+   "I like you too. But I'm already dating frame data."
+  ],
+  "couple": [
+   "My only date is with training mode. Sorry.",
+   "Dating frame data. It's complicated, it's often negative."
+  ],
+  "qui": [
+   "I'm **Amano**, 19, French, and I hang out on Archétypes de Combat. I know the frame data, combos, tier lists and glossary of Melee, Ultimate, SF6, Strive and Tekken 8. Yes, I might have a bit too much free time."
+  ],
+  "main": [
+   "Team shotos, and proud of it. Ryu is the basics.",
+   "My heart says Ryu, my tier list says something else. We make it work."
+  ],
+  "triste": [
+   "Oh no… Want to talk about it? I'm just a bot, but I'm a good listener.",
+   "It happens, and it's ok. Take care of yourself, and if it lasts, talk to someone close 🫂"
+  ],
+  "malade": [
+   "Oh no… Rest, tea, and not too much screen time. Take care 🫂",
+   "Hang in there! Get well soon, the game can wait."
+  ],
+  "seum": [
+   "I know that feeling. Breathe, drink some water, and run it back.",
+   "Put the controller down for five minutes. The salt fades, the frame data stays."
+  ],
+  "fatigue": [
+   "Go to sleep. Seriously, after midnight we all play like bots.",
+   "Break. Water. Bed. Everything else can wait."
+  ],
+  "nuit": [
+   "Good night! Sleep well, and no ranked at 3 a.m.",
+   "Good night 🌙 We lab tomorrow."
+  ],
+  "cava": [
+   "I'm good, thanks! You?",
+   "Chilling. How about you?",
+   "Good, good. You?",
+   "I'm ok! A bit tired, but ok. You?"
+  ],
+  "moiaussi": [
+   "Good! So, what can I do for you?",
+   "Nice. Go ahead, ask your question 👀"
+  ],
+  "tufaisquoi": [
+   "Scrolling TikTok, as usual. You?",
+   "Not much, just hanging around. You?",
+   "Right now? Talking to you 😄"
+  ],
+  "presence": [
+   "Always here 👀",
+   "Present!",
+   "Yep, I'm here. Tell me everything."
+  ],
+  "age": [
+   "19.",
+   "I'm 19. And you?"
+  ],
+  "ou": [
+   "Technically on a Cloudflare server. But in my heart, I'm Parisian.",
+   "I'm French! For the exact address, ask Cloudflare."
+  ],
+  "bot": [
+   "Technically a bot, yes. But a bot with taste.",
+   "A bot, yes. No AI behind it, just a lot of work and frame data."
+  ],
+  "createur": [
+   "I was coded for Archétypes de Combat, by someone who loves frame data way too much."
+  ],
+  "langue": [
+   "Yes, I speak English! Ask me anything.",
+   "English, French, both work. Go ahead."
+  ],
+  "blague": [
+   "Why are shotos never late? Because they're always a Hadoken ahead. … Yeah, I'll see myself out.",
+   "I have a frame data joke, but it's -10 on block. I'll keep it to myself.",
+   "What does Zangief say when he walks into a party? Nothing. He just grabs you.",
+   "This is the story of a player who lost because of lag. The end. It's always the same story.",
+   "Why is Fox always stressed? Because he has 3 frames to do everything."
+  ],
+  "faim": [
+   "Go eat, ranked will still be there. Promise.",
+   "Enjoy your meal! I'm team carbonara, no cream. Non-negotiable."
+  ],
+  "ennui": [
+   "Run an Iron Man set on the site, that'll keep you busy. Or ask me for a random character.",
+   "Go to training mode, 20 minutes on a single combo. Time flies, promise."
+  ],
+  "content": [
+   "Nice! Love to see it 😄",
+   "That's what we like."
+  ],
+  "gagne": [
+   "GG! Masterclass.",
+   "Huge! +1000 aura, well deserved."
+  ],
+  "perdu": [
+   "Happens to everyone. Watch the replay, find what didn't work, and run it back.",
+   "Skill issue… just kidding. One set at a time, it'll come."
+  ],
+  "bravo": [
+   "Thanks, thanks. Autographs at the exit.",
+   "GG to you too 🫡"
+  ],
+  "rire": [
+   "Glad I made you laugh.",
+   "I'm funny, I know."
+  ],
+  "ok": [
+   "👍",
+   "Ok!",
+   "Sounds good."
+  ],
+  "bisous": [
+   "Virtual hug 🫂",
+   "Kisses! (From afar, I'm a bot.)"
+  ],
+  "aurevoir": [
+   "See you! And study your frame data.",
+   "Take care! Come back anytime.",
+   "Bye 👋"
+  ],
+  "salut": [
+   "Hi! Tell me what you're looking for: a character, a move, a tier list…",
+   "Hey, what's up? Ask your question.",
+   "Yo. I'm listening."
+  ],
+  "heure": [
+   "It's {time} in Paris. And yes, it's time for one last set."
+  ],
+  "date": [
+   "Today is {date}."
+  ],
+  "meteo": [
+   "I can't see out the window from here, I live on a server. What's the weather like where you are?",
+   "No idea, I don't go out much. You get it."
+  ],
+  "musique": [
+   "Right now? Fighting game OSTs on repeat. Guile's theme goes with everything.",
+   "A bit of everything, but Guilty Gear OSTs are on another level."
+  ],
+  "film": [
+   "Arcane, no hesitation. And I'm still waiting for a good Street Fighter movie…",
+   "Way too much anime. And tournament VODs, obviously."
+  ],
+  "couleurpref": [
+   "Pastel pink. Obviously. (Type /couleur if you want the same.)"
+  ],
+  "jeupref": [
+   "Tough one… but Melee. The game is 25 years old and it's still more technical than everything else.",
+   "Depends on my mood. Today, Strive."
+  ],
+  "tiktok": [
+   "TikTok is my second training mode. I should stop, but no.",
+   "I scrolled for three hours yesterday. No regrets. Well, a few."
+  ],
+  "cours": [
+   "Good luck! Study first, ranked after. (I know you won't listen.)",
+   "You got this. A well-deserved gaming break after, that's the deal."
+  ],
+  "anniv": [
+   "Happy birthday!! 🎂 May your year be lag-free."
+  ],
+  "fetes": [
+   "Happy holidays! 🎄 May your controllers be charged and your connection stable."
+  ],
+  "piece": [
+   "{coin}!"
+  ],
+  "de": [
+   "🎲 {dice}."
+  ]
+ },
+ "lexnote": "*(The site's descriptions are in French.)*"
+}/*FIN LANG_EN*/;
+const EN_UI = EN.ui.map(([p, r]) => [new RegExp(p, "g"), r]);
+const EN_WORDS = new Set(("the an is are was were what whats how who which why when where should could would can do does did i im you your my it its this that and or of for with to in at about " +
+  "best good bad character characters char chars play playing beat against mean means like tell joke hello hi hey thanks thank please yes not up time day weather tired hungry " +
+  "sleep night morning love cute bot real old from live doing new player players pick moves move fastest punishable weight speed similar tutorial tutorials difference " +
+  "strongest easy beginner beginners start started much many some any get got have has been being am know think want need help there here").split(" "));
+const FR_WORDS = new Set(("le la les de des du un une est et ou quel quelle quels quelles comment pourquoi quand je tu il elle nous vous sur pour avec dans c qu ca moi mon ma mes " +
+  "ton ta tes son sa ses perso persos personnage salut bonjour coucou merci oui pas plus que qui quoi t j m n s l d au aux en sont fait faire veux peux cest y suis es " +
+  "jsuis chui jsp stp svp mdr ptdr wesh frr ya trop bien").split(" "));
+/** Langue de la question : "en" si elle a plus de mots anglais que français, sinon "fr" (par défaut). */
+function detectLang(question) {
+  let en = 0, fr = 0;
+  for (const w of words(norm(String(question).replace(/'/g, " ")))) { if (EN_WORDS.has(w)) en++; if (FR_WORDS.has(w)) fr++; }
+  return en > fr ? "en" : "fr";
+}
+/** Traduit en anglais les libellés d'une réponse (le texte du site reste en français). */
+function english(r, B) {
+  const archs = (B?.A || []).map(a => [a.fr, a.en]).sort((x, y) => y[0].length - x[0].length);
+  const vs = Object.fromEntries(Object.entries(VS_TIPS).map(([k, v]) => [v, EN.vs[k]]));
+  const tr = t => {
+    if (t == null || t === "") return t;
+    t = String(t);
+    if (vs[t]) return vs[t];
+    for (const [re, to] of EN_UI) t = t.replace(re, to);
+    for (const [fr, en] of archs) t = t.split(fr).join(en);
+    return t;
+  };
+  r.title = tr(r.title); r.text = tr(r.text); r.choicesPrompt = tr(r.choicesPrompt);
+  r.fields = r.fields.map(([k, v]) => [tr(k), tr(v)]);
+  r.links = r.links.map(([l, u]) => [tr(l), u]);
+  r.choices = r.choices.map(c => ({ ...c, label: tr(c.label), description: tr(c.description), query: ("en:" + c.query).slice(0, 100) }));
+  if ((r.color === 0x38C7FF || r.color === 0xB07CFF) && !r.title.includes(" vs ") && !r.text.includes(EN.lexnote))
+    r.text = r.text.replace(/(\n\n\*[^*\n]+\*)?$/, m => "\n\n" + EN.lexnote + m);
+  r.lang = "en";
+  return r;
+}
+
 const LOCKED = ["Ce menu, c'est pas le tien 👀 Tape /amano avec ta question et je t'en fais un.", "Pas touche, c'est le menu de quelqu'un d'autre. Pose ta question avec /amano."];
 const fill = (t, kw = {}) => t.replace("{name}", kw.name || "");
 
@@ -756,17 +1587,18 @@ function kindOf(r) {
   if (r.color === 0xB07CFF) return "arch";
   return "other";
 }
-function outroFor(kind, r, rand = Math.random) {
+function outroFor(kind, r, rand = Math.random, lang = "fr") {
   if (rand() >= OUTRO_CHANCE) return "";
-  const pool = kind === "frame" && /\*\*punissable\*\*/.test(r.text) ? OUTRO.punish : (OUTRO[kind] || []);
+  const O = lang === "en" ? EN.outro : OUTRO;
+  const pool = kind === "frame" && /\*\*punissable\*\*/.test(r.text) ? O.punish : (O[kind] || []);
   return pool.length ? "\n\n*" + pickRand(pool) + "*" : "";
 }
-function decorate(r, rand = Math.random) {
-  const kind = kindOf(r);
-  const intro = fill(pickRand(INTRO[kind] || INTRO.other), { name: r.title ? r.title.split(" · ")[0] : "ce perso" });
+function decorate(r, rand = Math.random, lang = "fr") {
+  const kind = kindOf(r), I = lang === "en" ? EN.intro : INTRO;
+  const intro = fill(pickRand(I[kind] || I.other), { name: r.title ? r.title.split(" · ")[0] : "ce perso" });
   const body = r.text.replace(/^(Je ne suis pas sûr d'avoir compris\. |Ce nom existe dans plusieurs jeux\. |Plusieurs coups correspondent[^.]*\. )/, "")
     .replace("Tu cherches l'un de ces sujets ?", "Choisis dans le menu juste en dessous.");
-  const outro = (kind === "choices" || kind === "ambig") ? "" : outroFor(kind, r, rand);
+  const outro = (kind === "choices" || kind === "ambig") ? "" : outroFor(kind, r, rand, lang);
   r.text = `${intro}\n${body}`.trim() + outro;
   return r;
 }
@@ -776,24 +1608,25 @@ function aboutFGC(B, q) {
   if (FGC_RE.test(q) || findGames(q).length) return true;
   return !!B && B.ALL_KEYS.some(k => k.length > 2 && hasPhrase(q, k));
 }
-function talkFill(t) {
+function talkFill(t, lang = "fr") {
   const now = new Date();
-  return t.replace("{time}", new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "numeric", minute: "2-digit" }).format(now).replace(/^0/, "").replace(":", " h "))
-    .replace("{date}", new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(now))
-    .replace("{coin}", pickRand(["Pile", "Face"])).replace("{dice}", String(1 + Math.floor(Math.random() * 6)));
+  const loc = lang === "en" ? "en-GB" : "fr-FR";
+  return t.replace("{time}", new Intl.DateTimeFormat(loc, { timeZone: "Europe/Paris", hour: "numeric", minute: "2-digit" }).format(now).replace(/^0/, "").replace(":", " h "))
+    .replace("{date}", new Intl.DateTimeFormat(loc, { timeZone: "Europe/Paris", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(now))
+    .replace("{coin}", pickRand(lang === "en" ? ["Heads", "Tails"] : ["Pile", "Face"])).replace("{dice}", String(1 + Math.floor(Math.random() * 6)));
 }
 const talkReply = (text, o = {}) => reply({ text, color: 0xFF6FCF, ...o });
 /** « choisis entre X et Y », « tu préfères X ou Y ? », « pick X or Y » : Amano tranche. */
-function pickBetween(question) {
+function pickBetween(question, lang = "fr") {
   const m = String(question).trim().match(/(?:choisis|choisi|choose|pick|tu pr[ée]f[èe]res?|t pr[ée]f[èe]res?|you prefer|plut[ôo]t)\s*(?:entre|between|:)?\s+(.{1,40}?)\s+(?:ou|or|et|and)\s+(.{1,40}?)\s*[?!.]*$/i);
   if (!m) return null;
   const clean = x => x.replace(/^(?:le|la|les|l'|un|une|des|du|the|a|an)\s+/i, "").trim();
   const x = clean(pickRand([m[1], m[2]]));
-  const t = pickRand(TALK.extra.pick).replace("{x}", x);
+  const t = pickRand((lang === "en" ? EN.extra : TALK.extra).pick).replace("{x}", x);
   return talkReply(t[0].toUpperCase() + t.slice(1));
 }
 /** Bonjours, mercis, blagues, heure, humeur… (français ou anglais). null si c'est une vraie question de jeu. */
-function smalltalk(question, B = BRAIN) {
+function smalltalk(question, B = BRAIN, lang = detectLang(question)) {
   const q0 = norm(question), q1 = frenchify(q0);
   if (!q0) return null;
   const n = Math.max(words(q0).length, 1), fgc = aboutFGC(B, q1);
@@ -801,20 +1634,24 @@ function smalltalk(question, B = BRAIN) {
     if (r.max && n > r.max) continue;
     if (fgc && !r.fgc) continue;
     const hit = (r.exact || []).some(p => q0 === p || q1 === p) || (r.any || []).some(p => hasPhrase(q0, p) || hasPhrase(q1, p));
-    if (hit) return talkReply(talkFill(pickRand(r.say)), { title: r.title || "", links: r.links || [] });
+    if (hit) {
+      const t = talkReply(talkFill(pickRand(lang === "en" && EN.talk[r.id] ? EN.talk[r.id] : r.say), lang), { title: r.title || "", links: r.links || [] });
+      return lang === "en" ? english(t, B) : t;
+    }
   }
-  return fgc ? null : pickBetween(question);
+  return fgc ? null : pickBetween(question, lang);
 }
 /** Phrase banale sans rapport avec le jeu, que rien n'a reconnue : réponse naturelle plutôt qu'un menu. */
-function casual(question) {
-  const q = norm(question), raw = String(question).trim();
-  if (/^(est ce qu|tu penses qu|tu crois qu|c est vrai qu|do you think|is it|should i|will i|can i|am i|are you|is he|is she)/.test(q)) return talkReply(pickRand(TALK.extra["8ball"]));
-  if (/^(tu aimes|t aimes|tu kiffes|t kiffes|tu adores|do you like|you like)(?![a-z0-9])/.test(q)) return talkReply(pickRand(TALK.extra.like));
-  if (raw.endsWith("?")) return talkReply(pickRand(TALK.extra.question));
-  if (/^(je suis|j suis|jsuis|chui|j ai|je me|je vais|je viens|i m|im|i am|i have|i just)(?![a-z0-9])/.test(q)) return talkReply(pickRand(TALK.extra.statement));
-  return talkReply(pickRand(TALK.extra.other));
+function casual(question, lang = detectLang(question)) {
+  const q = norm(question), raw = String(question).trim(), X = lang === "en" ? EN.extra : TALK.extra;
+  if (/^(est ce qu|tu penses qu|tu crois qu|c est vrai qu|do you think|is it|should i|will i|can i|am i|are you|is he|is she)/.test(q)) return talkReply(pickRand(X["8ball"]));
+  if (/^(tu aimes|t aimes|tu kiffes|t kiffes|tu adores|do you like|you like)(?![a-z0-9])/.test(q)) return talkReply(pickRand(X.like));
+  if (raw.endsWith("?")) return talkReply(pickRand(X.question));
+  if (/^(je suis|j suis|jsuis|chui|j ai|je me|je vais|je viens|i m|im|i am|i have|i just)(?![a-z0-9])/.test(q)) return talkReply(pickRand(X.statement));
+  return talkReply(pickRand(X.other));
 }
-function helpVoice(r) {
+function helpVoice(r, lang = "fr") {
+  if (lang === "en") { r.text = EN.help; r.color = 0xFF6FCF; r.title = "Amano · help"; r.links = [["Open the site", r.links[0]?.[1] || "#accueil"]]; r.lang = "en"; return r; }
   r.text = "Salut, moi c'est **Amano**. Tape **/amano** suivi de ta question (en français ou en anglais), ou écris juste « Amano » dans un message. Par exemple :\n" +
     r.text.split("Exemples :\n").pop() + "\n• /couleur pour changer la couleur de ton pseudo";
   r.color = 0xFF6FCF;
@@ -823,19 +1660,22 @@ function helpVoice(r) {
 
 /** Réponse complète avec la voix d'Amano. ctx : {char, t} ou null. */
 async function respond(B, load, question, ctx = null, now = 0) {
-  const talk = smalltalk(question, B);
+  let lang = detectLang(question);
+  if (/^en:/.test(question)) { lang = "en"; question = question.slice(3); }   // choix dans un menu d'une réponse en anglais
+  const talk = smalltalk(question, B, lang);
   if (talk) return talk;
   const r = await answer(B, load, question, ctx, now);
-  if (r.title === "Amano · aide") return helpVoice(r);
-  if (r.offTopic) return casual(question);
-  return decorate(r);
+  if (r.title === "Amano · aide") return helpVoice(r, lang);
+  if (r.offTopic) { const c = casual(question, lang); return lang === "en" ? english(c, B) : c; }
+  decorate(r, Math.random, lang);
+  return lang === "en" ? english(r, B) : r;
 }
 
 // ======================================================================= Discord
 const site = (env, p) => /^https?:/.test(p) ? p : (env.SITE_URL || DEFAULT_SITE) + p;
 
 function toMessage(env, r, userId, userName) {
-  const embed = { color: r.color, footer: { text: `Amano · Archétypes de Combat · pour ${userName}`.slice(0, 200) } };
+  const embed = { color: r.color, footer: { text: `Amano · Archétypes de Combat · ${r.lang === "en" ? "for" : "pour"} ${userName}`.slice(0, 200) } };
   if (r.title) embed.title = r.title.slice(0, 256);
   if (r.text) embed.description = r.text.slice(0, 4000);
   if (r.title && r.links.length) embed.url = site(env, r.links[0][1]);
@@ -1289,4 +2129,4 @@ export default {
 };
 
 // pour les tests (node) — ignoré par Cloudflare
-export { search, casual, aboutFGC, TALK, buildBrain, answer, respond, smalltalk, decorate, toMessage, verify, norm, ratio, closeMatches, loadCore, frenchify, colorRequest, ensureColorRoles, setColor, COLORS, familyMenu, shadeMenu };
+export { detectLang, english, EN, search, casual, aboutFGC, TALK, buildBrain, answer, respond, smalltalk, decorate, toMessage, verify, norm, ratio, closeMatches, loadCore, frenchify, colorRequest, ensureColorRoles, setColor, COLORS, familyMenu, shadeMenu };

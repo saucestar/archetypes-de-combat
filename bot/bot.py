@@ -54,7 +54,7 @@ def build_embed(r: Reply, author: discord.abc.User) -> discord.Embed:
         e.add_field(name=name[:256], value=value[:1024] or "—", inline=frame)
     if r.thumb:
         e.set_thumbnail(url=site(r.thumb))
-    e.set_footer(text=persona.FOOTER.format(who=author.display_name)[:200])
+    e.set_footer(text=(persona.FOOTER_EN if r.lang == "en" else persona.FOOTER).format(who=author.display_name)[:200])
     return e
 
 
@@ -101,16 +101,21 @@ class Menu(ui.View):
                 pass
 
 
-def help_reply() -> Reply:
+def help_reply(lang: str = "fr") -> Reply:
     r = knowledge.help_reply()
+    if lang == "en":
+        return Reply(title="Amano · help", text=persona.EN["help"].replace("/amano ", "Amano, "), color=0xFF6FCF, links=[("Open the site", "#accueil")], lang="en")
     r.text = persona.help_text(r.text.split("Exemples :\n", 1)[-1])
     r.color = 0xFF6FCF
     return r
 
 
 def respond(question: str, key: tuple[int, int] | None = None) -> Reply:
-    """Répond avec la voix d'Amano : petite conversation, sinon recherche dans les données du site."""
-    talk = persona.smalltalk(question)
+    """Répond avec la voix d'Amano (en anglais si la question est en anglais) : petite conversation, sinon recherche dans les données du site."""
+    lang = persona.detect_lang(question)
+    if question.startswith("en:"):           # choix dans un menu d'une réponse en anglais
+        lang, question = "en", question[3:]
+    talk = persona.smalltalk(question, lang)
     if talk:
         return talk
     now = time.monotonic()
@@ -119,10 +124,12 @@ def respond(question: str, key: tuple[int, int] | None = None) -> Reply:
     if key and r.char:
         _ctx[key] = knowledge.Ctx(r.char, now)
     if r.title == "Amano · aide":
-        return help_reply()
+        return help_reply(lang)
     if r.off_topic:
-        return persona.casual(question)
-    return persona.decorate(r)
+        c = persona.casual(question, lang)
+        return persona.english(c) if lang == "en" else c
+    persona.decorate(r, lang=lang)
+    return persona.english(r) if lang == "en" else r
 
 
 # ------------------------------------------------------------------ couleurs du pseudo

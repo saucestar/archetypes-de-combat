@@ -256,7 +256,7 @@ def find_moves(c: dict, q: str) -> list[list[str]]:
     for k, cid in _CHAR_KEYS:  # retire le nom du perso et du jeu pour ne garder que le coup
         if cid == c["id"]:
             raw = re.sub(rf"(?<![a-z0-9]){re.escape(k)}(?![a-z0-9])", " ", raw)
-    for al in GAME_ALIASES[c["g"]]:
+    for al in sorted(GAME_ALIASES[c["g"]], key=len, reverse=True):
         raw = re.sub(rf"(?<![a-z0-9]){re.escape(norm(al))}(?![a-z0-9])", " ", raw)
     words = [w for w in raw.split() if w not in _STOP]
     if not words:
@@ -359,6 +359,7 @@ class Reply:
     choices_prompt: str = ""
     confident: bool = True
     char: str | None = None             # perso dont parle la réponse (mémoire de conversation)
+    lang: str = "fr"                    # langue de la réponse ("en" : persona.english l'a traduite)
     off_topic: bool = False             # phrase banale sans rapport avec le jeu : persona.casual répond à la place du menu
 
 
@@ -803,7 +804,7 @@ def fallback(question: str, q: str, games: list[str]) -> Reply:
             for kk, cid in _CHAR_KEYS:
                 if kk.replace(" ", "") == k and cid not in seen:
                     seen.add(cid)
-                    fuzzy_char = True
+                    fuzzy_char = fuzzy_char or difflib.SequenceMatcher(None, k, w).ratio() >= 0.8
                     c = BYID[cid]
                     r.choices.insert(0, Choice(f"{c['n']} ({GAMES[c['g']]['n']})", f"{c['n']} {GAME_NAMES[c['g']]}", ARCH[c["a"]]["fr"]))
     r.choices = r.choices[:20]

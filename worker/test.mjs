@@ -91,7 +91,7 @@ await check("jsp qui jouer sur sf6", has("Par quel perso"));
 await check("smash vers le haut de mario ultimate", has("Up Smash"));
 await check("dracaufeu ultimate", has("Dracaufeu"));
 // personnalité : 19 ans, sans kaomojis ni « idol »
-for (const [q, w] of [["salut", ""], ["hello", ""], ["merci !", ""], ["thanks", ""], ["t'es trop mignonne", ""], ["t'es qui ?", "19 ans"], ["who are you", "19 ans"], ["quoi ?", "Quoicoubeh"], ["t'es nulle", ""]]) {
+for (const [q, w] of [["salut", ""], ["hello", ""], ["merci !", ""], ["thanks", ""], ["t'es trop mignonne", ""], ["t'es qui ?", "19 ans"], ["who are you", "19"], ["quoi ?", "Quoicoubeh"], ["t'es nulle", ""]]) {
   const s = smalltalk(q); const good = !!s && s.text.includes(w) && !/idol|~|ω|✧/.test(s.text); if (!good) FAILS.push(q);
   console.log(good ? "OK   " : "ÉCHEC", q, "→", s?.text.slice(0, 50));
 }
@@ -112,6 +112,30 @@ for (const [q, w] of [["salut", ""], ["hello", ""], ["merci !", ""], ["thanks", 
     console.log(good ? "OK   " : "ÉCHEC", "hors sujet sans menu :", q, "→", r.text.slice(0, 50));
   }
   await check("un truc qui saute partout avec des projectiles", r => r.choices.length && !r.offTopic);
+}
+// réponses en anglais quand on écrit en anglais (et le français reste en français)
+{
+  const { detectLang } = await import("./amano-worker.js");
+  for (const [q, lang] of [["how are you", "en"], ["what is a frame trap", "en"], ["ryu sf6", "fr"], ["ça va ?", "fr"], ["c'est quoi un frame trap", "fr"], ["who should i play in strive", "en"], ["tier list sf6", "fr"]]) {
+    const good = detectLang(q) === lang; if (!good) FAILS.push("langue " + q); console.log(good ? "OK   " : "ÉCHEC", "langue :", q, "→", detectLang(q));
+  }
+  const en = async (q, ...want) => {
+    const r = await respond(B, load, q); const t = [r.title, r.text, ...r.fields.flat(), r.choicesPrompt, ...r.choices.map(c => c.label)].join(" ");
+    const good = want.every(w => t.includes(w)) && !/ en garde|Coups les plus|punissable\b|Par quel perso|Choisis/.test(t) && r.choices.every(c => c.query.startsWith("en:"));
+    if (!good) FAILS.push("anglais " + q); console.log(good ? "OK   " : "ÉCHEC", "en anglais :", q, "→", t.replace(/\n/g, " ").slice(0, 70));
+  };
+  await en("how are you");
+  await en("is ryu 2HP safe in sf6", "on block", "punishable");
+  await en("who should i play in melee", "Which character", "Marth");
+  await en("fox or falco in melee", "ranks higher", "Against");
+  await en("best characters in sf6", "Source:", "Sagat");
+  await en("what is a frame trap", "Frame trap", "See also");
+  await en("Bowser weight in ultimate", "Weight");
+  await en("do you know Taylor Swift?");
+  const fr = await respond(B, load, "le 2HP de ryu sf6 est safe ?");
+  const good = fr.text.includes("punissable") && fr.lang !== "en"; if (!good) FAILS.push("reste en français"); console.log(good ? "OK   " : "ÉCHEC", "une question en français reste en français");
+  const pick = await respond(B, load, "en:guide Marth Smash Melee");
+  const g2 = pick.lang === "en" && pick.title.startsWith("Marth") && !pick.text.includes("Several moves"); if (!g2) FAILS.push("menu en anglais"); console.log(g2 ? "OK   " : "ÉCHEC", "un choix dans un menu anglais reste en anglais →", pick.title);
 }
 for (const q of ["frame data de ryu", "le perso le plus nul de sf6", "fox ou falco"]) { const good = smalltalk(q) === null; if (!good) FAILS.push("bavardage " + q); console.log(good ? "OK   " : "ÉCHEC", "pas du bavardage :", q); }
 {
