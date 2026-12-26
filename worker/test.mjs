@@ -113,6 +113,19 @@ for (const [q, w] of [["salut", ""], ["hello", ""], ["merci !", ""], ["thanks", 
   }
   await check("un truc qui saute partout avec des projectiles", r => r.choices.length && !r.offTopic);
 }
+// avis fun / roast sur quelqu'un
+{
+  const { opinion } = await import("./amano-worker.js");
+  const w = { asker: "5", owner: ["9"], bot: "7" };
+  for (const [q, want] of [["tu penses quoi de <@123>", "<@123>"], ["roast <@123>", "<@123>"], ["what do you think of <@123>", "<@123>"], ["roast moi", "<@5>"],
+    ["tu penses quoi de <@9>", "<@9>"], ["tu penses quoi de ryu", null], ["<@123> a gagné", null]]) {
+    const r = opinion(q, "fr", w); const good = want === null ? r === null : !!r && r.text.includes(want);
+    if (!good) FAILS.push("avis " + q); console.log(good ? "OK   " : "ÉCHEC", "avis :", q, "→", r?.text);
+  }
+  const boss = opinion("roast <@9>", "fr", w).text, me = opinion("roast <@7>", "fr", w).text;
+  const g = /boss|gère|débrancher|Aura/.test(boss) && /Moi|moi-même/.test(me); if (!g) FAILS.push("avis propriétaire / elle-même");
+  console.log(g ? "OK   " : "ÉCHEC", "pas de roast du propriétaire ni d'elle-même");
+}
 // modération : lecture des demandes écrites (l'exécution est réservée à AMANO_OWNER)
 {
   const { modRequest, isOwner } = await import("./amano-worker.js");

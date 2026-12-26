@@ -77,3 +77,9 @@ On peut aussi l'écrire : « Amano, ban @pseudo pour spam », « Amano, timeout 
 Ban et expulsion écrits en toutes lettres demandent une confirmation par bouton. Seuls les ID Discord listés dans la variable
 `AMANO_OWNER` (posée au déploiement : `AMANO_OWNER=<ID> CF_API_TOKEN=... python3 worker/deploy_api.py`) peuvent s'en servir ;
 les autres reçoivent un refus. La raison est inscrite dans le journal d'audit du serveur.
+
+## Avis fun / roast
+
+« Amano, tu penses quoi de @pseudo ? », « Amano, roast @pseudo », « Amano, complimente @pseudo », « what do you think of @user » :
+elle répond une phrase fun ou un roast gentil (jeu de combat, jamais le physique). « roast moi » vise la personne qui demande.
+Elle ne roaste ni le propriétaire (`AMANO_OWNER`) ni elle-même. Les phrases sont dans le bloc `TALK` (clé `opinion`) et `LANG_EN`.
