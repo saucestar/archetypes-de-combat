@@ -125,12 +125,16 @@ def respond(question: str, key: tuple[int, int] | None = None) -> Reply:
 
 # ------------------------------------------------------------------ couleurs du pseudo
 async def ensure_color_roles(guild: discord.Guild) -> dict[str, discord.Role]:
-    """Crée les rôles de couleur qui manquent et les range par couleur sous le rôle du bot."""
+    """Crée les rôles de couleur qui manquent ; s'il en a créé, range toutes les couleurs sous le rôle du bot."""
     have = {r.name: r for r in guild.roles}
+    created = 0
     for _, _, shades in colors.COLORS:
         for _, name, color in shades:
             if name not in have:
                 have[name] = await guild.create_role(name=name, colour=discord.Colour(color), reason="Rôles de couleur (Amano)")
+                created += 1
+    if not created:                            # rangement seulement à la création : on respecte l'ordre choisi par le serveur
+        return {n: have[n] for n in colors.COLOR_NAMES}
     roles = [{"id": str(r.id), "position": r.position} for r in guild.roles]
     me = guild.me
     moves = colors.ordered_positions(roles, str(guild.id), {str(r.id) for r in me.roles}, [str(have[n].id) for n in colors.COLOR_NAMES])

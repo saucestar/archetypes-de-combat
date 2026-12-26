@@ -900,7 +900,7 @@ async function discord(env, path, method = "GET", body, reason = "Rôles de coul
 }
 
 const ROLE_CACHE = new Map();                       // serveur → {ids: {nom: id}, t}
-/** Crée les rôles de couleur qui manquent et les range par couleur sous le rôle d'Amano. Renvoie {ids, created, error}. */
+/** Crée les rôles de couleur qui manquent ; s'il en a créé, range toutes les couleurs sous le rôle d'Amano. Renvoie {ids, created, error}. */
 async function ensureColorRoles(env, gid, force = false) {
   const hit = ROLE_CACHE.get(gid);
   if (!force && hit && Date.now() - hit.t < 600000 && COLOR_NAMES.every(n => hit.ids[n])) return { ids: hit.ids, created: 0 };
@@ -917,7 +917,8 @@ async function ensureColorRoles(env, gid, force = false) {
   }
   roles = Object.values(byName);
   // rangement : couleurs groupées juste sous le rôle le plus haut d'Amano, dans l'ordre du menu
-  const mr = await discord(env, `/guilds/${gid}/members/${env.DISCORD_APP_ID}`);
+  // rangement seulement quand des rôles viennent d'être créés : sinon on respecte l'ordre choisi par le serveur
+  const mr = created ? await discord(env, `/guilds/${gid}/members/${env.DISCORD_APP_ID}`) : { ok: false };
   if (mr.ok) {
     const mine = new Set((await mr.json()).roles || []);
     const colorIds = COLOR_NAMES.map(n => byName[n].id), isColor = new Set(colorIds);
