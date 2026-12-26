@@ -37,6 +37,8 @@ def color_request(question: str):
     color_word = "couleurs?|colou?rs?"
     if not (_has(q, color_word + "|pseudo") or _has(q, "mets moi|met moi|donne moi|passe moi|je veux|je voudrais|give me|make me|set me")):
         return None
+    if _has(q, "prefere|preferee|favorite|favourite"):
+        return None
     if _has(q, "enleve|retire|supprime|remove|enlever|retirer|plus de") and _has(q, color_word):
         return "off"
     for f, (_, _, shades) in enumerate(COLORS):

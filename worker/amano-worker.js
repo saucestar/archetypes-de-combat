@@ -177,7 +177,8 @@ jouer joue joues joueur joueurs perdu sais pas quoi meilleur meilleurs persos ma
 conseil conseils aide aider bon bonne fort forte nul nulle debut debutant commencer comment pourquoi quand jsuis suis veux
 faut faire mieux plus moins rapide rapides coup coups par pour sans chez ici la-bas
 what whats is are the a an of for on in to how do does i me my you your with and or which who best character characters char
-should play pick can it its his her about tell show give please data move moves attack attacks good bad game list`).split(" "));
+should play pick can it its his her about tell show give please data move moves attack attacks good bad game list
+tu je j t m ai as fait fais mais ce ca cela y va vas aujourd hui toi vous nous on ils elles leur tres trop bien oui non ok alors donc car ni si ne n l d s qu`).split(" "));
 const SMASH_MOVES = {
   ftilt: ["f tilt", "forward tilt", "tilt avant"], utilt: ["up tilt", "u tilt", "tilt haut"],
   dtilt: ["down tilt", "d tilt", "tilt bas"], fsmash: ["forward smash", "f smash", "smash avant"],
@@ -563,8 +564,9 @@ function helpReply() {
 
 function fallback(B, q, games) {
   const r = reply({ text: "Je ne suis pas sûr d'avoir compris. Tu cherches l'un de ces sujets ?", choicesPrompt: "Choisis ce que tu cherches", confident: false });
-  const seen = new Set();
-  for (const [, typ, key] of search(B, q, 12)) {
+  const seen = new Set(), hits = search(B, q, 12);
+  let fuzzyChar = false;
+  for (const [, typ, key] of hits) {
     if (seen.has(key)) continue;
     seen.add(key);
     if (typ === "char") {
@@ -583,13 +585,15 @@ function fallback(B, q, games) {
     for (const k of closeMatches(w, B.SQ_KEYS, 3, 0.72))
       for (const [kk, cid] of B.CHAR_KEYS)
         if (kk.replace(/ /g, "") === k && !seen.has(cid)) {
-          seen.add(cid);
+          seen.add(cid); fuzzyChar = true;
           const c = B.BYID[cid];
           r.choices.unshift(choice(`${c.n} (${B.GAMES[c.g].n})`, `${c.n} ${GAME_NAMES[c.g]}`, B.ARCH[c.a].fr));
         }
   r.choices = [...r.choices.slice(0, 20), choice("Par quel perso commencer ?", "quel perso pour débuter", "Conseils pour débuter"),
     choice("Les archétypes", "archétype polyvalent", "Les 9 familles de persos"), choice("Un perso au hasard", "perso au hasard", "Laisse le hasard choisir")];
   r.links = [["Ouvrir le site", "#accueil"]];
+  // rien qui touche au jeu : phrase banale, Amano répondra normalement (casual) au lieu du menu
+  r.offTopic = !games.length && !fuzzyChar && !aboutFGC(B, q) && (!hits.length || hits[0][0] < 4.6);
   return r;
 }
 
@@ -682,13 +686,59 @@ const OUTRO = {
   random: ["Le hasard a parlé, on discute pas.", "Pas de remboursement."],
   other: [],
 };
-const GREET = ["Salut ! Dis-moi ce que tu cherches : un perso, un coup, une tier list…", "Coucou, ça dit quoi ? Pose ta question.", "Yo. Je t'écoute."];
-const THANKS = ["Avec plaisir !", "De rien, reviens quand tu veux.", "Pas de souci 🫡"];
-const COMPLI = ["Arrête, tu vas me faire rougir. Bon, t'avais une question ?", "Merci, je prends. +100 aura pour toi.", "C'est gentil. Je le note quelque part."];
-const WHO = "Moi c'est **Amano**, 19 ans, je traîne sur Archétypes de Combat. Je connais la frame data, les combos, les tier lists et le lexique de Melee, Ultimate, SF6, Strive et Tekken 8. Oui, j'ai peut-être un peu trop de temps libre.";
-const LOVE = ["Team shotos, je l'assume. Ryu c'est la base.", "Mon cœur dit Ryu, ma tier list dit autre chose. On fait avec."];
-const INSULT = ["Ratio. Bon, plus sérieusement, dis-moi ce qui va pas.", "Ok. Tu veux une réponse ou juste un câlin ?"];
-const QUOI = "Quoicoubeh. Pardon, j'ai pas pu m'en empêcher. Tu voulais savoir quoi ?";
+// petite conversation (hors jeux de combat) : règles lues aussi par bot/persona.py, garder du JSON pur entre les marqueurs
+const TALK = /*TALK*/{"rules": [
+{"id": "detresse", "any": ["suicide", "me suicider", "me tuer", "envie de mourir", "veux mourir", "en finir", "kill myself", "want to die", "me faire du mal"], "say": ["Ça a l'air vraiment lourd, et je suis contente que tu le dises. Parle-en à quelqu'un de confiance, ou appelle le **3114** (prévention du suicide, gratuit, 24 h/24). Si c'est urgent : le **15** ou le **112**. Tu n'es pas seul·e."], "fgc": true},
+{"id": "quoi", "exact": ["quoi", "hein quoi", "c est quoi", "what", "hein"], "say": ["Quoicoubeh. Pardon, j'ai pas pu m'en empêcher. Tu voulais savoir quoi ?"]},
+{"id": "quoicoubeh", "any": ["quoicoubeh", "apagnan", "feur"], "max": 4, "say": ["Tu es tombé dans ton propre piège, là.", "Quoicoubeh. Voilà, on est quittes.", "On a passé l'âge. … Bon, un peu moins que toi apparemment."]},
+{"id": "merci", "max": 6, "any": ["merci", "thanks", "thank you", "thx", "ty", "trop bien", "parfait", "genial", "nickel", "top merci"], "say": ["Avec plaisir !", "De rien, reviens quand tu veux.", "Pas de souci 🫡"], "fgc": true},
+{"id": "insulte", "max": 6, "any": ["t es nulle", "tu es nulle", "t es nul", "t es bete", "useless", "you suck", "sers a rien", "tu sers a rien", "t es con", "t es conne"], "say": ["Ratio. Bon, plus sérieusement, dis-moi ce qui va pas.", "Ok. Tu veux une réponse ou juste un câlin ?"], "fgc": true},
+{"id": "taistoi", "max": 5, "any": ["ta gueule", "tg", "ferme la", "tais toi", "shut up", "stfu", "chut"], "say": ["Ok, je me tais 🤐 (Mais je reviens si tu m'appelles.)", "Message reçu. Silence radio."], "fgc": true},
+{"id": "compliment", "max": 8, "any": ["mignonne", "belle", "jolie", "adorable", "t es la meilleure", "tu es la meilleure", "trop forte", "best bot", "you re the best", "cute", "t es drole", "t es marrante"], "say": ["Arrête, tu vas me faire rougir. Bon, t'avais une question ?", "Merci, je prends. +100 aura pour toi.", "C'est gentil. Je le note quelque part."], "fgc": true},
+{"id": "amour", "max": 8, "any": ["je t aime", "love you", "i love you", "tu m aimes", "je t adore", "epouse moi", "marry me"], "say": ["Je t'apprécie énormément. Dans la limite de mes capacités de bot.", "Moi aussi je t'aime bien. Mais je suis déjà en couple avec la frame data."], "fgc": true},
+{"id": "couple", "any": ["t as un copain", "t as une copine", "tu as un copain", "t es celibataire", "tu es celibataire", "sortir avec moi", "on sort ensemble", "boyfriend", "girlfriend", "are you single", "t es en couple"], "say": ["Mon seul date, c'est avec le training mode. Désolée.", "En couple avec la frame data. C'est compliqué, elle est souvent négative."]},
+{"id": "qui", "any": ["qui es tu", "t es qui", "tu es qui", "presente toi", "c est qui amano", "c est quoi amano", "who are you", "who r u"], "title": "Amano", "links": [["Le site", "#accueil"]], "say": ["Moi c'est **Amano**, 19 ans, je traîne sur Archétypes de Combat. Je connais la frame data, les combos, les tier lists et le lexique de Melee, Ultimate, SF6, Strive et Tekken 8. Oui, j'ai peut-être un peu trop de temps libre."], "fgc": true},
+{"id": "main", "any": ["ton perso prefere", "ton main", "tu mains qui", "tu joues qui", "ton perso favori", "your main", "who do you main"], "say": ["Team shotos, je l'assume. Ryu c'est la base.", "Mon cœur dit Ryu, ma tier list dit autre chose. On fait avec."], "fgc": true},
+{"id": "triste", "any": ["je suis triste", "ca va pas", "ca va pas trop", "pas bien", "je vais pas bien", "deprime", "deprimee", "sad", "i m sad", "j ai pas le moral", "c est dur en ce moment", "je pleure", "m a quitte", "m a quittee", "m a largue", "m a larguee", "rupture", "on s est separes", "breakup", "broke up", "dumped", "je me sens seul", "je me sens seule", "lonely"], "say": ["Ah mince… Tu veux en parler ? Je suis qu'un bot, mais j'écoute bien.", "Ça arrive, et c'est ok. Prends soin de toi, et si ça dure, parles-en à quelqu'un de proche 🫂"]},
+{"id": "malade", "any": ["malade", "je suis malade", "sick", "a l hopital", "j ai mal", "mal a la tete", "la creve", "grippe", "covid"], "say": ["Oh non… Repos, tisane, et pas d'écran trop tard. Prends soin de toi 🫂", "Courage ! Soigne-toi bien, le jeu attendra."]},
+{"id": "seum", "any": ["j ai le seum", "le seum", "je rage", "rage quit", "tilt", "je suis tilt", "ca me saoule", "ca me soule"], "say": ["Le seum, je connais. Respire, bois de l'eau, et on relance.", "Pose la manette cinq minutes. Le seum passe, la frame data reste."]},
+{"id": "fatigue", "any": ["fatigue", "fatiguee", "creve", "crevee", "tired", "sleepy", "j ai sommeil", "epuise", "epuisee"], "say": ["Va dormir. Sérieux, après minuit, on joue tous comme des bots.", "Pause. Eau. Dodo. Le reste peut attendre."]},
+{"id": "nuit", "any": ["bonne nuit", "good night", "gn", "je vais dormir", "je vais me coucher", "dodo", "au lit"], "say": ["Bonne nuit ! Dors bien, et pas de ranked à 3 h du mat'.", "Bonne nuit 🌙 Demain, on lab."]},
+{"id": "cava", "max": 7, "any": ["ca va", "comment ca va", "comment tu vas", "tu vas bien", "la forme", "how are you", "how r u", "hru", "you good", "u good", "ca roule", "bien ou bien"], "say": ["Ça va bien, merci ! J'ai lab un combo pendant deux heures, donc moralement ça dépend. Et toi ?", "Tranquille. Et toi, ça va ?", "Ça va, ça va. Toi ?"]},
+{"id": "moiaussi", "max": 6, "any": ["et toi", "and you", "bien et toi", "ca va et toi", "moi ca va", "tranquille"], "say": ["Ça va ! Bon, qu'est-ce que je peux faire pour toi ?", "Nickel. Allez, pose ta question 👀"]},
+{"id": "tufaisquoi", "max": 8, "any": ["tu fais quoi", "tu fais koi", "quoi de neuf", "what are you doing", "wyd", "what s up", "whats up", "sup", "tu fous quoi"], "say": ["Je scrolle TikTok entre deux sessions de training mode. La routine.", "Rien de fou, je révise ma frame data. Et toi ?", "Là ? Je te parle. Grosse journée."]},
+{"id": "presence", "max": 6, "any": ["t es la", "tu es la", "are you there", "y a quelqu un", "t es reveillee", "tu dors"], "say": ["Toujours là 👀", "Présente !", "Oui oui, je suis là. Dis-moi tout."]},
+{"id": "age", "any": ["t as quel age", "tu as quel age", "quel age tu as", "ton age", "how old"], "say": ["19 ans. Oui, je sais, la jeunesse.", "19 ans, et déjà plus de frame data en tête que de souvenirs du lycée."]},
+{"id": "ou", "any": ["tu habites ou", "t habites ou", "tu viens d ou", "tu vis ou", "where are you from", "where do you live", "t es d ou", "tu es d ou"], "say": ["Techniquement dans un serveur Cloudflare. Mais dans mon cœur, je suis parisienne.", "Je suis française ! Pour l'adresse exacte, demande à Cloudflare."]},
+{"id": "bot", "any": ["t es un bot", "tu es un bot", "t es un robot", "tu es un robot", "t es une ia", "tu es une ia", "are you a bot", "are you real", "t es humaine", "tu es humaine", "t es reelle", "chatgpt"], "say": ["Techniquement un bot, oui. Mais un bot avec du goût.", "Un bot, oui. Pas d'IA derrière, juste beaucoup de travail et de frame data."]},
+{"id": "createur", "any": ["qui t a cree", "qui t a code", "qui t a fait", "ton createur", "who made you", "who created you"], "say": ["J'ai été codée pour Archétypes de Combat, par quelqu'un qui aime beaucoup trop la frame data."]},
+{"id": "langue", "any": ["tu parles anglais", "do you speak english", "speak english", "tu es francaise", "t es francaise", "english please"], "say": ["Je comprends l'anglais ! Mais je réponds en français, c'est ma vibe.", "I understand English, mais je réponds en français. Désolée, pas désolée."]},
+{"id": "blague", "any": ["blague", "raconte une blague", "joke", "tell me a joke", "fais moi rire", "un truc drole", "dis un truc drole"], "say": ["Pourquoi les shotos sont jamais en retard ? Parce qu'ils ont toujours un Hadoken d'avance. … Ouais, je sors.", "J'ai une blague sur la frame data, mais elle est -10 en garde. Je la garde pour moi.", "Qu'est-ce que Zangief dit en arrivant à une soirée ? Rien. Il te chope direct.", "C'est l'histoire d'un joueur qui a perdu à cause du lag. Fin. C'est toujours la même histoire.", "Pourquoi Fox est toujours stressé ? Parce qu'il a 3 frames pour tout faire.", "Pourquoi les poissons détestent les ordis ? Ils ont peur du net."]},
+{"id": "faim", "any": ["j ai faim", "j ai la dalle", "tu manges quoi", "bon appetit", "hungry", "on mange quoi", "je vais manger", "a table"], "say": ["Va manger, la ranked t'attendra. Promis.", "Bon appétit ! Moi je suis team pâtes carbo, sans crème. Non négociable."]},
+{"id": "ennui", "any": ["je m ennuie", "j m ennuie", "je mennuie", "bored", "je sais pas quoi faire", "j ai rien a faire", "c est chiant"], "say": ["Lance un set Iron Man sur le site, ça occupe. Ou demande-moi un perso au hasard.", "Ennui détecté. Solution : training mode, 20 minutes, un seul combo. Tu me remercieras."]},
+{"id": "content", "any": ["je suis content", "je suis contente", "trop content", "trop contente", "trop heureux", "trop heureuse", "i m happy", "c est trop bien", "je suis heureux", "je suis heureuse"], "say": ["Trop bien ! Ça fait plaisir 😄", "On aime voir ça."]},
+{"id": "gagne", "any": ["j ai gagne", "j ai win", "i won", "victoire", "j ai rank up", "je suis monte", "j ai passe le rang", "gg a moi"], "say": ["GG ! Masterclass.", "Énorme ! +1000 aura, c'est mérité."]},
+{"id": "perdu", "any": ["j ai perdu", "je perds", "i lost", "je me suis fait eclater", "je me fais eclater", "je me fais detruire", "j ai derank", "je suis nul", "je suis nulle"], "say": ["Ça arrive à tout le monde. Regarde le replay, trouve ce qui a pas marché, et on y retourne.", "Skill issue… je rigole. Un set à la fois, ça vient."]},
+{"id": "bravo", "max": 3, "any": ["gg", "ggwp", "gg wp", "bien joue", "bravo", "well played", "wp"], "say": ["Merci, merci. Je signe des autographes à la sortie.", "GG à toi aussi 🫡"], "fgc": true},
+{"id": "rire", "max": 3, "any": ["mdr", "ptdr", "lol", "xd", "haha", "hahaha", "jpp", "lmao", "mort de rire"], "say": ["Contente de te faire rire.", "Je suis drôle, je sais."], "fgc": true},
+{"id": "ok", "max": 2, "any": ["ok", "okay", "d accord", "dac", "cool", "super", "ouais", "oui", "ok ok", "ah", "ah ok", "yes", "yep", "nan", "non", "no"], "say": ["👍", "Ok !", "Ça marche."]},
+{"id": "bisous", "max": 4, "any": ["bisous", "bisou", "calin", "hug", "big hug", "gros calin"], "say": ["Câlin virtuel 🫂", "Bisous ! (De loin, je suis un bot.)"]},
+{"id": "aurevoir", "max": 5, "any": ["au revoir", "bye", "a plus", "a demain", "see you", "ciao", "tchao", "bonne soiree", "bonne journee", "a la prochaine", "je te laisse"], "say": ["À plus ! Et révise ta frame data.", "Bonne continuation ! Reviens quand tu veux.", "Ciao 👋"]},
+{"id": "salut", "max": 4, "any": ["salut", "bonjour", "coucou", "hello", "yo", "hey", "hi", "bonsoir", "slt", "cc", "ca dit quoi", "wesh", "good morning", "bon matin", "hola"], "say": ["Salut ! Dis-moi ce que tu cherches : un perso, un coup, une tier list…", "Coucou, ça dit quoi ? Pose ta question.", "Yo. Je t'écoute."]},
+{"id": "heure", "any": ["quelle heure", "il est quelle heure", "l heure", "what time", "time is it"], "say": ["Il est {time}. Et oui, c'est l'heure d'un dernier set."]},
+{"id": "date", "any": ["quel jour", "on est quel jour", "quelle date", "la date", "what day", "today s date", "on est le combien"], "say": ["On est le {date}."]},
+{"id": "meteo", "any": ["meteo", "il fait beau", "il pleut", "weather", "il fait froid", "il fait chaud", "il neige", "quel temps"], "say": ["Je vois pas la fenêtre d'ici, je vis dans un serveur. Mais s'il pleut, c'est un signe : reste lab.", "Aucune idée, mais le training mode, lui, est toujours au sec."]},
+{"id": "musique", "any": ["tu ecoutes quoi", "musique", "music", "chanson", "playlist", "ton artiste", "ton chanteur", "ta chanteuse"], "say": ["En ce moment ? Des OST de jeux de combat en boucle. Le thème de Guile va avec tout.", "Un peu de tout, mais les OST de Guilty Gear, c'est un autre niveau."]},
+{"id": "film", "any": ["film", "serie", "netflix", "anime", "manga", "tu regardes quoi"], "say": ["Arcane, sans hésiter. Et j'attends toujours un bon film Street Fighter, mais bon…", "Des animés, beaucoup trop. Et des VOD de tournoi, évidemment."]},
+{"id": "couleurpref", "any": ["ta couleur preferee", "ta couleur prefere", "your favorite color", "ta couleur favorite"], "say": ["Rose pastel. Évidemment. (Tape /couleur si tu veux la même.)"], "fgc": true},
+{"id": "jeupref", "any": ["ton jeu prefere", "ton jeu favori", "your favorite game", "tu joues a quoi", "tu prefere quel jeu"], "say": ["Dur… mais Melee. Le jeu a 25 ans et il est toujours plus technique que tout le reste.", "Ça dépend de mon humeur. Aujourd'hui, Strive."], "fgc": true},
+{"id": "tiktok", "any": ["tiktok", "tik tok", "reels", "shorts"], "say": ["TikTok, c'est mon deuxième training mode. Je devrais arrêter, mais non.", "J'ai scrollé trois heures hier. Aucun regret. Enfin, un peu."]},
+{"id": "cours", "any": ["devoirs", "exam", "examen", "bac", "partiel", "partiels", "ecole", "lycee", "college", "la fac", "homework", "school", "reviser", "le taf", "le boulot", "au travail"], "say": ["Courage ! Révise d'abord, ranked après. (Je sais que tu vas pas m'écouter.)", "Force à toi. Une pause jeu bien méritée après, c'est le deal."]},
+{"id": "anniv", "any": ["joyeux anniversaire", "c est mon anniv", "c est mon anniversaire", "happy birthday", "my birthday", "bon anniversaire"], "say": ["Joyeux anniversaire !! 🎂 Que ton année soit sans lag."]},
+{"id": "fetes", "any": ["joyeux noel", "bonne annee", "merry christmas", "happy new year", "bonnes fetes", "bonne fete"], "say": ["Joyeuses fêtes ! 🎄 Que tes manettes soient chargées et tes connexions stables."]},
+{"id": "piece", "any": ["pile ou face", "coin flip", "flip a coin", "lance une piece"], "say": ["{coin} !"]},
+{"id": "de", "any": ["lance un de", "lance le de", "roll a dice", "roll a die", "roll the dice", "un chiffre au hasard", "un nombre au hasard"], "say": ["🎲 {dice}."]}
+], "extra": {"8ball": ["Oui, clairement.", "Franchement ? Non.", "Peut-être… redemande-moi après mon café.", "Askip oui.", "J'ai envie de dire oui, mais je suis pas sûre.", "Grave.", "Non, et c'est pas négociable.", "Aucune idée, mais je te soutiens."], "like": ["J'aime bien, ouais. Mais moins que les jeux de combat.", "Honnêtement ? Ça dépend des jours.", "Pas trop mon délire, mais chacun son truc."], "pick": ["{x}, sans hésiter.", "Je dirais {x}.", "{x}. Ne me demande pas pourquoi.", "Facile : {x}."], "statement": ["Ah ouais ? Raconte.", "Ok, je note 😌", "Intéressant. Et du coup ?"], "question": ["Bonne question. Aucune idée 😅 Moi, mon truc, c'est les jeux de combat.", "Là tu me poses une colle. Demande-moi plutôt un perso ou un coup, je suis meilleure là-dedans.", "Hmm, je sais pas trop. Par contre, si tu veux la frame data de quelqu'un, je suis là."], "other": ["Ah ouais ? Raconte.", "Ok, je t'écoute 👀", "Je vois. Et du coup ?", "Hmm, d'accord. Dis-m'en plus."]}}/*FIN TALK*/;
 const LOCKED = ["Ce menu, c'est pas le tien 👀 Tape /amano avec ta question et je t'en fais un.", "Pas touche, c'est le menu de quelqu'un d'autre. Pose ta question avec /amano."];
 const fill = (t, kw = {}) => t.replace("{name}", kw.name || "");
 
@@ -720,18 +770,49 @@ function decorate(r, rand = Math.random) {
   r.text = `${intro}\n${body}`.trim() + outro;
   return r;
 }
-function smalltalk(question) {
-  const q = frenchify(norm(question)), n = words(q).length;
-  const any = list => list.some(w => hasPhrase(q, w));
-  if (!q) return null;
-  if (q === "quoi" || q === "hein quoi" || q === "c est quoi") return reply({ text: QUOI, color: 0xFF6FCF });
-  if (n <= 6 && any(["merci", "thanks", "thank you", "thx", "ty", "trop bien", "parfait", "genial", "nickel"])) return reply({ text: pickRand(THANKS), color: 0xFF6FCF });
-  if (n <= 6 && any(["t es nulle", "tu es nulle", "t es nul", "t es bete", "useless", "you suck", "sers a rien", "tu sers a rien"])) return reply({ text: pickRand(INSULT), color: 0xFF6FCF });
-  if (n <= 8 && any(["mignonne", "belle", "jolie", "adorable", "je t aime", "t es la meilleure", "tu es la meilleure", "trop forte", "best bot", "you re the best", "love you", "cute"])) return reply({ text: pickRand(COMPLI), color: 0xFF6FCF });
-  if (any(["qui es tu", "t es qui", "tu es qui", "presente toi", "c est qui amano", "c est quoi amano", "who are you", "who r u"])) return reply({ title: "Amano", text: WHO, color: 0xFF6FCF, links: [["Le site", "#accueil"]] });
-  if (any(["ton perso prefere", "ton main", "tu mains qui", "tu joues qui", "ton perso favori", "your main", "who do you main"])) return reply({ text: pickRand(LOVE), color: 0xFF6FCF });
-  if (n <= 4 && any(["salut", "bonjour", "coucou", "hello", "yo", "hey", "hi", "bonsoir", "slt", "cc", "ca dit quoi", "wesh"])) return reply({ text: pickRand(GREET), color: 0xFF6FCF });
-  return null;
+const FGC_RE = /(?<![a-z0-9])(frames?|frame data|combos?|tier|tierlist|hitbox|startup|punish|punir|matchup|perso|persos|personnages?|characters?|lexique|archetypes?|zoner|grappler|rushdown|shoto)(?![a-z0-9])/;
+/** La phrase parle-t-elle de jeux de combat ? (jeu, perso cité par son nom, vocabulaire) */
+function aboutFGC(B, q) {
+  if (FGC_RE.test(q) || findGames(q).length) return true;
+  return !!B && B.ALL_KEYS.some(k => k.length > 2 && hasPhrase(q, k));
+}
+function talkFill(t) {
+  const now = new Date();
+  return t.replace("{time}", new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "numeric", minute: "2-digit" }).format(now).replace(/^0/, "").replace(":", " h "))
+    .replace("{date}", new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(now))
+    .replace("{coin}", pickRand(["Pile", "Face"])).replace("{dice}", String(1 + Math.floor(Math.random() * 6)));
+}
+const talkReply = (text, o = {}) => reply({ text, color: 0xFF6FCF, ...o });
+/** « choisis entre X et Y », « tu préfères X ou Y ? », « pick X or Y » : Amano tranche. */
+function pickBetween(question) {
+  const m = String(question).trim().match(/(?:choisis|choisi|choose|pick|tu pr[ée]f[èe]res?|t pr[ée]f[èe]res?|you prefer|plut[ôo]t)\s*(?:entre|between|:)?\s+(.{1,40}?)\s+(?:ou|or|et|and)\s+(.{1,40}?)\s*[?!.]*$/i);
+  if (!m) return null;
+  const clean = x => x.replace(/^(?:le|la|les|l'|un|une|des|du|the|a|an)\s+/i, "").trim();
+  const x = clean(pickRand([m[1], m[2]]));
+  const t = pickRand(TALK.extra.pick).replace("{x}", x);
+  return talkReply(t[0].toUpperCase() + t.slice(1));
+}
+/** Bonjours, mercis, blagues, heure, humeur… (français ou anglais). null si c'est une vraie question de jeu. */
+function smalltalk(question, B = BRAIN) {
+  const q0 = norm(question), q1 = frenchify(q0);
+  if (!q0) return null;
+  const n = Math.max(words(q0).length, 1), fgc = aboutFGC(B, q1);
+  for (const r of TALK.rules) {
+    if (r.max && n > r.max) continue;
+    if (fgc && !r.fgc) continue;
+    const hit = (r.exact || []).some(p => q0 === p || q1 === p) || (r.any || []).some(p => hasPhrase(q0, p) || hasPhrase(q1, p));
+    if (hit) return talkReply(talkFill(pickRand(r.say)), { title: r.title || "", links: r.links || [] });
+  }
+  return fgc ? null : pickBetween(question);
+}
+/** Phrase banale sans rapport avec le jeu, que rien n'a reconnue : réponse naturelle plutôt qu'un menu. */
+function casual(question) {
+  const q = norm(question), raw = String(question).trim();
+  if (/^(est ce qu|tu penses qu|tu crois qu|c est vrai qu|do you think|is it|should i|will i|can i|am i|are you|is he|is she)/.test(q)) return talkReply(pickRand(TALK.extra["8ball"]));
+  if (/^(tu aimes|t aimes|tu kiffes|t kiffes|tu adores|do you like|you like)(?![a-z0-9])/.test(q)) return talkReply(pickRand(TALK.extra.like));
+  if (raw.endsWith("?")) return talkReply(pickRand(TALK.extra.question));
+  if (/^(je suis|j suis|jsuis|chui|j ai|je me|je vais|je viens|i m|im|i am|i have|i just)(?![a-z0-9])/.test(q)) return talkReply(pickRand(TALK.extra.statement));
+  return talkReply(pickRand(TALK.extra.other));
 }
 function helpVoice(r) {
   r.text = "Salut, moi c'est **Amano**. Tape **/amano** suivi de ta question (en français ou en anglais), ou écris juste « Amano » dans un message. Par exemple :\n" +
@@ -742,10 +823,11 @@ function helpVoice(r) {
 
 /** Réponse complète avec la voix d'Amano. ctx : {char, t} ou null. */
 async function respond(B, load, question, ctx = null, now = 0) {
-  const talk = smalltalk(question);
+  const talk = smalltalk(question, B);
   if (talk) return talk;
   const r = await answer(B, load, question, ctx, now);
   if (r.title === "Amano · aide") return helpVoice(r);
+  if (r.offTopic) return casual(question);
   return decorate(r);
 }
 
@@ -870,7 +952,7 @@ const SHADE_WORDS = { fonce: 1, foncee: 1, dark: 1, clair: 2, claire: 2, light: 
 function colorRequest(question) {
   const q = norm(question);
   const asked = /(?<![a-z0-9])(couleurs?|colou?rs?|pseudo)(?![a-z0-9])/.test(q) || /(?<![a-z0-9])(mets moi|met moi|donne moi|passe moi|je veux|je voudrais|give me|make me|set me)(?![a-z0-9])/.test(q);
-  if (!asked) return null;
+  if (!asked || /(?<![a-z0-9])(prefere|preferee|favorite|favourite|favorite)(?![a-z0-9])/.test(q)) return null;
   if (/(?<![a-z0-9])(enleve|retire|supprime|remove|enlever|retirer|plus de)(?![a-z0-9])/.test(q) && /(?<![a-z0-9])(couleurs?|colou?rs?)(?![a-z0-9])/.test(q)) return "off";
   for (const [f, [, , shades]] of COLORS.entries())
     for (const [s, [label, name]] of shades.entries())
@@ -1207,4 +1289,4 @@ export default {
 };
 
 // pour les tests (node) — ignoré par Cloudflare
-export { buildBrain, answer, respond, smalltalk, decorate, toMessage, verify, norm, ratio, closeMatches, loadCore, frenchify, colorRequest, ensureColorRoles, setColor, COLORS, familyMenu, shadeMenu };
+export { search, casual, aboutFGC, TALK, buildBrain, answer, respond, smalltalk, decorate, toMessage, verify, norm, ratio, closeMatches, loadCore, frenchify, colorRequest, ensureColorRoles, setColor, COLORS, familyMenu, shadeMenu };

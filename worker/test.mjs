@@ -95,6 +95,24 @@ for (const [q, w] of [["salut", ""], ["hello", ""], ["merci !", ""], ["thanks", 
   const s = smalltalk(q); const good = !!s && s.text.includes(w) && !/idol|~|ω|✧/.test(s.text); if (!good) FAILS.push(q);
   console.log(good ? "OK   " : "ÉCHEC", q, "→", s?.text.slice(0, 50));
 }
+// phrases banales : vraie réponse (pas de menu), et le jeu garde la priorité dès qu'on en parle
+{
+  const { casual } = await import("./amano-worker.js");
+  for (const [q, want] of [["ça va ?", null], ["raconte moi une blague", null], ["j'ai faim", null], ["il est quelle heure", " h "], ["on est quel jour", "202"],
+    ["pile ou face", null], ["choisis entre pizza et sushi", null], ["bonne nuit", "nuit"], ["ma copine m'a quitté", null], ["je veux mourir", "3114"], ["how are you", null]]) {
+    const s = smalltalk(q, B); const good = !!s && (!want || s.text.includes(want)); if (!good) FAILS.push("banal " + q);
+    console.log(good ? "OK   " : "ÉCHEC", q, "→", s?.text.slice(0, 50));
+  }
+  for (const q of ["je suis nul sur sf6 quel perso prendre", "yo ryu sf6", "tu préfères Fox ou Falco ?", "j'ai perdu contre un zoner"]) {
+    const r = await respond(B, load, q); const good = !!r.char || r.title.length > 0 || r.color !== 0xFF6FCF; if (!good) FAILS.push("jeu " + q);
+    console.log(good ? "OK   " : "ÉCHEC", "le jeu d'abord :", q, "→", (r.title || r.text).slice(0, 40));
+  }
+  for (const q of ["tu connais Angèle ?", "il fait beau aujourd'hui", "mon chat est malade", "est-ce que je devrais dormir ?"]) {
+    const r = await respond(B, load, q); const good = !r.choices.length && r.color === 0xFF6FCF; if (!good) FAILS.push("hors sujet " + q);
+    console.log(good ? "OK   " : "ÉCHEC", "hors sujet sans menu :", q, "→", r.text.slice(0, 50));
+  }
+  await check("un truc qui saute partout avec des projectiles", r => r.choices.length && !r.offTopic);
+}
 for (const q of ["frame data de ryu", "le perso le plus nul de sf6", "fox ou falco"]) { const good = smalltalk(q) === null; if (!good) FAILS.push("bavardage " + q); console.log(good ? "OK   " : "ÉCHEC", "pas du bavardage :", q); }
 {
   const { decorate } = await import("./amano-worker.js");

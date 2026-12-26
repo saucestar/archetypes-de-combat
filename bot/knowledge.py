@@ -170,7 +170,8 @@ jouer joue joues joueur joueurs perdu sais pas quoi meilleur meilleurs persos ma
 conseil conseils aide aider bon bonne fort forte nul nulle debut debutant commencer comment pourquoi quand jsuis suis veux
 faut faire mieux plus moins rapide rapides coup coups par pour sans chez ici la-bas
 what whats is are the a an of for on in to how do does i me my you your with and or which who best character characters char
-should play pick can it its his her about tell show give please data move moves attack attacks good bad game list""").split())
+should play pick can it its his her about tell show give please data move moves attack attacks good bad game list
+tu je j t m ai as fait fais mais ce ca cela y va vas aujourd hui toi vous nous on ils elles leur tres trop bien oui non ok alors donc car ni si ne n l d s qu""").split())
 
 # ------------------------------------------------------------------ index des persos
 _CHAR_KEYS: list[tuple[str, str]] = []      # (clé normalisée, id)
@@ -182,6 +183,15 @@ for c in ROSTER:
         if k:
             _CHAR_KEYS.append((k, c["id"]))
 _ALL_KEYS = sorted({k for k, _ in _CHAR_KEYS}, key=len, reverse=True)
+
+
+FGC_RE = re.compile(r"(?<![a-z0-9])(frames?|frame data|combos?|tier|tierlist|hitbox|startup|punish|punir|matchup|perso|persos|personnages?|characters?"
+                    r"|lexique|archetypes?|zoner|grappler|rushdown|shoto)(?![a-z0-9])")
+
+
+def about_fgc(q: str) -> bool:
+    """La phrase (normalisée) parle-t-elle de jeux de combat ? (jeu, perso cité par son nom, vocabulaire)"""
+    return bool(FGC_RE.search(q) or find_games(q) or any(len(k) > 2 and has_phrase(q, k) for k in _ALL_KEYS))
 
 
 def find_games(q: str) -> list[str]:
@@ -349,6 +359,7 @@ class Reply:
     choices_prompt: str = ""
     confident: bool = True
     char: str | None = None             # perso dont parle la réponse (mémoire de conversation)
+    off_topic: bool = False             # phrase banale sans rapport avec le jeu : persona.casual répond à la place du menu
 
 
 @dataclass
@@ -769,7 +780,9 @@ def fallback(question: str, q: str, games: list[str]) -> Reply:
     """Rien de sûr : propose les résultats les plus pertinents, dans un menu réservé à l'auteur."""
     r = Reply(text="Je ne suis pas sûr d'avoir compris. Tu cherches l'un de ces sujets ?", choices_prompt="Choisis ce que tu cherches", confident=False)
     seen = set()
-    for score, typ, key in search(q, 12):
+    hits = search(q, 12)
+    fuzzy_char = False
+    for score, typ, key in hits:
         if key in seen:
             continue
         seen.add(key)
@@ -790,6 +803,7 @@ def fallback(question: str, q: str, games: list[str]) -> Reply:
             for kk, cid in _CHAR_KEYS:
                 if kk.replace(" ", "") == k and cid not in seen:
                     seen.add(cid)
+                    fuzzy_char = True
                     c = BYID[cid]
                     r.choices.insert(0, Choice(f"{c['n']} ({GAMES[c['g']]['n']})", f"{c['n']} {GAME_NAMES[c['g']]}", ARCH[c["a"]]["fr"]))
     r.choices = r.choices[:20]
@@ -797,6 +811,8 @@ def fallback(question: str, q: str, games: list[str]) -> Reply:
                   Choice("Les archétypes", "archétype polyvalent", "Les 9 familles de persos"),
                   Choice("Un perso au hasard", "perso au hasard", "Laisse le hasard choisir")]
     r.links = [("Ouvrir le site", "#accueil")]
+    # rien qui touche au jeu : phrase banale, Amano répondra normalement (persona.casual) au lieu du menu
+    r.off_topic = not games and not fuzzy_char and not about_fgc(q) and (not hits or hits[0][0] < 4.6)
     return r
 
 

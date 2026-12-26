@@ -10,7 +10,12 @@ from __future__ import annotations
 import random
 import re
 
-from knowledge import Reply, norm, has_phrase, frenchify
+import json
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from knowledge import Reply, norm, has_phrase, frenchify, about_fgc
 
 OUTRO_CHANCE = 0.3
 
@@ -42,14 +47,9 @@ OUTRO = {
     "other": [],
 }
 
-GREET = ["Salut ! Dis-moi ce que tu cherches : un perso, un coup, une tier list…", "Coucou, ça dit quoi ? Pose ta question.", "Yo. Je t'écoute."]
-THANKS = ["Avec plaisir !", "De rien, reviens quand tu veux.", "Pas de souci 🫡"]
-COMPLI = ["Arrête, tu vas me faire rougir. Bon, t'avais une question ?", "Merci, je prends. +100 aura pour toi.", "C'est gentil. Je le note quelque part."]
-WHO = ("Moi c'est **Amano**, 19 ans, je traîne sur Archétypes de Combat. Je connais la frame data, les combos, les tier lists et le lexique "
-       "de Melee, Ultimate, SF6, Strive et Tekken 8. Oui, j'ai peut-être un peu trop de temps libre.")
-LOVE = ["Team shotos, je l'assume. Ryu c'est la base.", "Mon cœur dit Ryu, ma tier list dit autre chose. On fait avec."]
-INSULT = ["Ratio. Bon, plus sérieusement, dis-moi ce qui va pas.", "Ok. Tu veux une réponse ou juste un câlin ?"]
-QUOI = "Quoicoubeh. Pardon, j'ai pas pu m'en empêcher. Tu voulais savoir quoi ?"
+# petite conversation (hors jeux de combat) : mêmes règles que la version Cloudflare, lues dans worker/amano-worker.js
+_JS = (Path(__file__).resolve().parent.parent / "worker" / "amano-worker.js").read_text(encoding="utf-8")
+TALK = json.loads(_JS[_JS.index("/*TALK*/") + 8:_JS.index("/*FIN TALK*/")])
 
 HELP_INTRO = "Salut, moi c'est **Amano**. Écris « Amano » suivi de ta question (en français ou en anglais). Par exemple :\n"
 
@@ -107,30 +107,60 @@ def decorate(r: Reply, rand=random.random) -> Reply:
     return r
 
 
-def smalltalk(question: str) -> Reply | None:
-    """Bonjours, mercis, compliments… (français ou anglais). Renvoie None si c'est une vraie question de jeu."""
-    q = frenchify(norm(question))
-    n = len(q.split())
-    if not q:
+def _talk_fill(t: str) -> str:
+    now = datetime.now(ZoneInfo("Europe/Paris"))
+    days = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+    months = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+    return (t.replace("{time}", f"{now.hour} h {now.minute:02d}")
+             .replace("{date}", f"{days[now.weekday()]} {now.day} {months[now.month - 1]} {now.year}")
+             .replace("{coin}", random.choice(["Pile", "Face"])).replace("{dice}", str(random.randint(1, 6))))
+
+
+def _talk(text: str, **kw) -> Reply:
+    return Reply(text=text, color=0xFF6FCF, **kw)
+
+
+def pick_between(question: str) -> Reply | None:
+    """« choisis entre X et Y », « tu préfères X ou Y ? », « pick X or Y » : Amano tranche."""
+    m = re.search(r"(?:choisis|choisi|choose|pick|tu pr[ée]f[èe]res?|t pr[ée]f[èe]res?|you prefer|plut[ôo]t)\s*(?:entre|between|:)?\s+(.{1,40}?)\s+(?:ou|or|et|and)\s+(.{1,40}?)\s*[?!.]*$",
+                  question.strip(), re.I)
+    if not m:
         return None
-    say = lambda t: Reply(text=t, color=0xFF6FCF)
-    any_ = lambda ws: any(has_phrase(q, w) for w in ws)
-    if q in ("quoi", "hein quoi", "c est quoi"):
-        return say(QUOI)
-    if n <= 6 and any_(("merci", "thanks", "thank you", "thx", "ty", "trop bien", "parfait", "genial", "nickel")):
-        return say(random.choice(THANKS))
-    if n <= 6 and any_(("t es nulle", "tu es nulle", "t es nul", "t es bete", "useless", "you suck", "sers a rien", "tu sers a rien")):
-        return say(random.choice(INSULT))
-    if n <= 8 and any_(("mignonne", "belle", "jolie", "adorable", "je t aime", "t es la meilleure", "tu es la meilleure", "trop forte", "best bot",
-                        "you re the best", "love you", "cute")):
-        return say(random.choice(COMPLI))
-    if any_(("qui es tu", "t es qui", "tu es qui", "presente toi", "c est qui amano", "c est quoi amano", "who are you", "who r u")):
-        return Reply(title="Amano", text=WHO, color=0xFF6FCF, links=[("Le site", "#accueil")])
-    if any_(("ton perso prefere", "ton main", "tu mains qui", "tu joues qui", "ton perso favori", "your main", "who do you main")):
-        return say(random.choice(LOVE))
-    if n <= 4 and any_(("salut", "bonjour", "coucou", "hello", "yo", "hey", "hi", "bonsoir", "slt", "cc", "ca dit quoi", "wesh")):
-        return say(random.choice(GREET))
-    return None
+    x = re.sub(r"^(?:le|la|les|l'|un|une|des|du|the|a|an)\s+", "", random.choice([m[1], m[2]]), flags=re.I).strip()
+    t = random.choice(TALK["extra"]["pick"]).replace("{x}", x)
+    return _talk(t[0].upper() + t[1:])
+
+
+def smalltalk(question: str) -> Reply | None:
+    """Bonjours, mercis, blagues, heure, humeur… (français ou anglais). None si c'est une vraie question de jeu."""
+    q0 = norm(question)
+    q1 = frenchify(q0)
+    if not q0:
+        return None
+    n = max(len(q0.split()), 1)
+    fgc = about_fgc(q1)
+    for r in TALK["rules"]:
+        if r.get("max") and n > r["max"]:
+            continue
+        if fgc and not r.get("fgc"):
+            continue
+        if any(q0 == p or q1 == p for p in r.get("exact", [])) or any(has_phrase(q0, p) or has_phrase(q1, p) for p in r.get("any", [])):
+            return _talk(_talk_fill(random.choice(r["say"])), title=r.get("title", ""), links=[tuple(x) for x in r.get("links", [])])
+    return None if fgc else pick_between(question)
+
+
+def casual(question: str) -> Reply:
+    """Phrase banale sans rapport avec le jeu, que rien n'a reconnue : réponse naturelle plutôt qu'un menu."""
+    q, raw, ex = norm(question), question.strip(), TALK["extra"]
+    if re.match(r"(est ce qu|tu penses qu|tu crois qu|c est vrai qu|do you think|is it|should i|will i|can i|am i|are you|is he|is she)", q):
+        return _talk(random.choice(ex["8ball"]))
+    if re.match(r"(tu aimes|t aimes|tu kiffes|t kiffes|tu adores|do you like|you like)(?![a-z0-9])", q):
+        return _talk(random.choice(ex["like"]))
+    if raw.endswith("?"):
+        return _talk(random.choice(ex["question"]))
+    if re.match(r"(je suis|j suis|jsuis|chui|j ai|je me|je vais|je viens|i m|im|i am|i have|i just)(?![a-z0-9])", q):
+        return _talk(random.choice(ex["statement"]))
+    return _talk(random.choice(ex["other"]))
 
 
 def help_text(examples: str) -> str:

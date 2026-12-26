@@ -120,6 +120,8 @@ def respond(question: str, key: tuple[int, int] | None = None) -> Reply:
         _ctx[key] = knowledge.Ctx(r.char, now)
     if r.title == "Amano · aide":
         return help_reply()
+    if r.off_topic:
+        return persona.casual(question)
     return persona.decorate(r)
 
 

@@ -118,6 +118,21 @@ plain = persona.decorate(answer("5MP de Ryu SF6"), rand=lambda: 0.99)
 ref = persona.decorate(answer("2HP de Ryu SF6"), rand=lambda: 0)
 good = "\n\n*" not in plain.text and re.search(r"\n\n\*.+\*$", ref.text) and "-1" in plain.text
 FAILS.extend([] if good else ["références rares"]); print(("OK  " if good else "ÉCHEC"), "références rares :", ref.text.splitlines()[-1])
+# phrases banales
+import bot as _bot
+for q, want in [("ça va ?", None), ("raconte moi une blague", None), ("il est quelle heure", " h "), ("pile ou face", None),
+                ("choisis entre pizza et sushi", None), ("ma copine m'a quitté", None), ("je veux mourir", "3114"), ("how are you", None)]:
+    r = persona.smalltalk(q)
+    good = bool(r) and (not want or want in r.text)
+    FAILS.extend([] if good else ["banal " + q]); print(("OK  " if good else "ÉCHEC"), q, "→", r.text[:50] if r else None)
+for q in ("je suis nul sur sf6 quel perso prendre", "yo ryu sf6", "tu préfères Fox ou Falco ?"):
+    r = _bot.respond(q)
+    good = bool(r.char or r.title)
+    FAILS.extend([] if good else ["jeu " + q]); print(("OK  " if good else "ÉCHEC"), "le jeu d'abord :", q)
+for q in ("tu connais Angèle ?", "il fait beau aujourd'hui", "mon chat est malade"):
+    r = _bot.respond(q)
+    good = not r.choices and r.color == 0xFF6FCF
+    FAILS.extend([] if good else ["hors sujet " + q]); print(("OK  " if good else "ÉCHEC"), "hors sujet sans menu :", q, "→", r.text[:50])
 # couleurs du pseudo
 import colors
 for q, want in [("mets moi en bleu marine", (4, 0)), ("je veux la couleur rouge pastel", (0, 3)), ("give me light green color", (3, 2)),
