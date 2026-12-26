@@ -69,3 +69,11 @@ node worker/test_http.mjs   # bout en bout : requêtes signées comme Discord
 ## Construire le serveur Discord (rôles, catégories, salons)
 
 Le script `bot/setup_server.py` crée les rôles (jeux, pronoms, âge), les catégories par jeu et les menus de rôles. Il se lance une seule fois, avec Python et le jeton du bot.
+
+## Modération (réservée au propriétaire)
+
+`/ban`, `/expulser`, `/timeout` (durée : « 10 min », « 2 h », « 3 j », max 28 j ; « 0 » retire le timeout) et `/deban` (par ID).
+On peut aussi l'écrire : « Amano, ban @pseudo pour spam », « Amano, timeout @pseudo 1h », « Amano, enlève le timeout de @pseudo ».
+Ban et expulsion écrits en toutes lettres demandent une confirmation par bouton. Seuls les ID Discord listés dans la variable
+`AMANO_OWNER` (posée au déploiement : `AMANO_OWNER=<ID> CF_API_TOKEN=... python3 worker/deploy_api.py`) peuvent s'en servir ;
+les autres reçoivent un refus. La raison est inscrite dans le journal d'audit du serveur.

@@ -1909,6 +1909,100 @@ function colorComponent(env, i, ctx) {
   return json({ type: 6 });
 }
 
+// ======================================================================= modération (réservée à AMANO_OWNER)
+// /ban, /expulser, /timeout, /deban, ou en toutes lettres : « Amano, ban @pseudo pour spam », « Amano, timeout @pseudo 10 min ».
+// Seuls les ID Discord listés dans la variable AMANO_OWNER peuvent s'en servir. Ban et expulsion écrits en toutes lettres
+// demandent une confirmation par bouton (pour éviter qu'une phrase comme « ne ban pas @x » déclenche quelque chose).
+const ownerIds = env => String(env.AMANO_OWNER || "").split(/[\s,;]+/).filter(Boolean);
+const isOwner = (env, id) => !!id && ownerIds(env).includes(String(id));
+const MOD_WORDS = [
+  ["untimeout", ["untimeout", "unmute", "demute", "demuter", "enleve le timeout", "enleve son timeout", "retire le timeout", "retire son timeout", "leve le timeout", "fin du timeout"]],
+  ["unban", ["unban", "deban", "debannis", "debannir", "debanni", "debannie", "leve le ban", "retire le ban"]],
+  ["ban", ["ban", "bannis", "bannir", "banni", "bannie", "bannit", "bane", "banne"]],
+  ["kick", ["kick", "kicke", "expulse", "expulser", "expulses", "vire", "virer", "degage", "degager"]],
+  ["timeout", ["timeout", "time out", "mute", "muter", "mets en sourdine", "sourdine", "exclus temporairement", "tempo"]],
+];
+/** Durée en secondes dans un texte (« 10 min », « 2h », « 3 jours », « 1 semaine ») ; null si aucune. */
+function parseDuration(text) {
+  const m = norm(text).match(/(?<![a-z0-9])(\d+)\s*(secondes?|secs?|s|minutes?|mins?|mn|m|heures?|hours?|hrs?|h|jours?|days?|j|d|semaines?|sem|weeks?|w)(?![a-z0-9])/);
+  if (!m) return null;
+  const n = Number(m[1]), u = m[2];
+  const k = /^s/.test(u) && !/^sem/.test(u) ? 1 : /^m/.test(u) ? 60 : /^h/.test(u) ? 3600 : /^(j|d)/.test(u) ? 86400 : 604800;
+  return Math.min(n * k, 28 * 86400);
+}
+const humanDuration = s => s % 604800 === 0 && s >= 604800 ? `${s / 604800} sem.` : s % 86400 === 0 ? `${s / 86400} j` : s % 3600 === 0 ? `${s / 3600} h` : s % 60 === 0 ? `${s / 60} min` : `${s} s`;
+/** Demande de modération dans un message : {action, target, seconds, reason} ; target vide si personne n'est mentionné. null sinon. */
+function modRequest(content, mentions = [], botId = "") {
+  const raw = String(content).replace(/<@!?\d+>/g, " ");
+  const q = norm(raw);
+  const action = MOD_WORDS.find(([, ws]) => ws.some(w => hasPhrase(q, w)))?.[0];
+  if (!action) return null;
+  const ids = [...String(content).matchAll(/<@!?(\d+)>/g)].map(x => x[1]).concat(mentions.map(u => u.id)).filter(id => id && id !== botId);
+  const target = ids[0] || (action === "unban" ? (raw.match(/(?<!\d)(\d{17,20})(?!\d)/) || [])[1] || "" : "");
+  const rm = raw.match(/(?:\bpour\b|\bcar\b|parce qu[e']?|\braison\s*:?|\breason\s*:?|\bbecause\b)\s*(.+)$/i);
+  return { action, target, seconds: action === "timeout" ? (parseDuration(raw) || 600) : 0, reason: rm ? rm[1].trim().slice(0, 300) : "" };
+}
+/** Exécute l'action sur le serveur et renvoie le message à afficher. */
+async function doMod(env, gid, action, target, { seconds = 600, reason = "", deleteSeconds = 0, by = "" } = {}) {
+  if (!target) return "Qui ? Mentionne la personne, par exemple « Amano, ban @pseudo pour spam ».";
+  if (target === String(env.DISCORD_APP_ID)) return "Je vais quand même pas me bannir moi-même 💀";
+  if (isOwner(env, target) && action !== "unban" && action !== "untimeout") return "C'est toi, ça. Je refuse, je tiens à toi.";
+  const why = (reason ? reason : "sans raison précisée") + (by ? ` (demandé par ${by})` : "");
+  let r;
+  if (action === "ban") r = await discord(env, `/guilds/${gid}/bans/${target}`, "PUT", { delete_message_seconds: Math.min(deleteSeconds, 604800) }, why);
+  else if (action === "kick") r = await discord(env, `/guilds/${gid}/members/${target}`, "DELETE", undefined, why);
+  else if (action === "timeout") r = await discord(env, `/guilds/${gid}/members/${target}`, "PATCH", { communication_disabled_until: new Date(Date.now() + seconds * 1000).toISOString() }, why);
+  else if (action === "untimeout") r = await discord(env, `/guilds/${gid}/members/${target}`, "PATCH", { communication_disabled_until: null }, why);
+  else if (action === "unban") r = await discord(env, `/guilds/${gid}/bans/${target}`, "DELETE", undefined, why);
+  else return "Action inconnue.";
+  const who = `<@${target}>`, because = reason ? `\nRaison : ${reason}` : "";
+  if (r.ok) return {
+    ban: `🔨 ${who} est banni·e du serveur.`, kick: `👢 ${who} a été expulsé·e.`, timeout: `⏳ ${who} est en timeout pour ${humanDuration(seconds)}.`,
+    untimeout: `✅ ${who} n'est plus en timeout.`, unban: `✅ ${who} est débanni·e.`,
+  }[action] + because;
+  if (r.status === 404) return action === "unban" ? `${who} n'est pas banni·e.` : `${who} n'est pas sur le serveur.`;
+  if (r.status === 403) return `Discord refuse : ${who} a un rôle au-dessus du mien, ou c'est le/la propriétaire du serveur. Monte mon rôle dans Paramètres du serveur → Rôles.`;
+  return `Raté (erreur ${r.status}). Réessaie dans un instant.`;
+}
+const NOT_OWNER = "Bien essayé 😏 Seule la personne qui gère Amano peut me demander ça.";
+/** Message avec boutons de confirmation (ban / expulsion demandés en toutes lettres). */
+function modConfirm(req) {
+  const verb = req.action === "ban" ? "bannir" : "expulser";
+  const id = `mod:${req.action}:${req.target}:${req.reason}`.slice(0, 100);
+  return {
+    content: `Tu confirmes : ${verb} <@${req.target}> ?` + (req.reason ? `\nRaison : ${req.reason}` : ""), allowed_mentions: { parse: [] },
+    components: [{ type: 1, components: [{ type: 2, style: 4, label: req.action === "ban" ? "Oui, bannir" : "Oui, expulser", custom_id: id }, { type: 2, style: 2, label: "Annuler", custom_id: "mod:no" }] }],
+  };
+}
+/** Clic sur Confirmer / Annuler. */
+function modComponent(env, i, ctx) {
+  const who = (i.member?.user || i.user || {});
+  if (!isOwner(env, who.id)) return json({ type: 4, data: { content: NOT_OWNER, flags: 64 } });
+  if (i.data.custom_id === "mod:no") return json({ type: 7, data: { content: "Annulé.", components: [] } });
+  const [, action, target, ...rest] = i.data.custom_id.split(":");
+  ctx.waitUntil((async () => {
+    const msg = await doMod(env, i.guild_id, action, target, { reason: rest.join(":"), by: who.username || "" });
+    await editOriginal(env, i.token, { content: msg, components: [], allowed_mentions: { parse: [] } });
+  })());
+  return json({ type: 6 });
+}
+/** /ban, /expulser, /timeout, /deban */
+function modCommand(env, i, ctx) {
+  const who = (i.member?.user || i.user || {});
+  if (!i.guild_id) return json({ type: 4, data: { content: "Ça marche seulement sur un serveur.", flags: 64 } });
+  if (!isOwner(env, who.id)) return json({ type: 4, data: { content: NOT_OWNER, flags: 64 } });
+  const opt = Object.fromEntries((i.data.options || []).map(o => [o.name, o.value]));
+  const action = { ban: "ban", expulser: "kick", timeout: "timeout", deban: "unban" }[i.data.name];
+  const target = String(opt.membre || opt.id || "").replace(/\D/g, "");
+  const seconds = action === "timeout" ? (opt.duree === undefined ? 600 : (String(opt.duree).trim() === "0" ? 0 : parseDuration(opt.duree) || parseDuration(opt.duree + " min") || 600)) : 0;
+  ctx.waitUntil((async () => {
+    const msg = await doMod(env, i.guild_id, seconds === 0 && action === "timeout" ? "untimeout" : action, target,
+      { seconds, reason: opt.raison || "", deleteSeconds: Number(opt.messages || 0), by: who.username || "" });
+    await editOriginal(env, i.token, { content: msg, allowed_mentions: { parse: [] } });
+  })());
+  return json({ type: 5, data: { flags: 64 } });
+}
+
 const COMMAND = [{
   name: "amano", type: 1, description: "Pose une question à Amano : frame data, persos, combos, lexique, tier lists…",
   options: [{ type: 3, name: "question", description: "Ex. : frame data du 5MP de Ryu sur SF6", required: false, max_length: 300 }],
@@ -1916,6 +2010,20 @@ const COMMAND = [{
 }, {
   name: "couleur", type: 1, description: "Choisis la couleur de ton pseudo (8 couleurs, 4 nuances chacune)",
   integration_types: [0], contexts: [0],
+}, {
+  name: "ban", type: 1, description: "Bannir un membre (réservé à la personne qui gère Amano)", integration_types: [0], contexts: [0], default_member_permissions: String(1 << 2),
+  options: [{ type: 6, name: "membre", description: "Qui bannir", required: true }, { type: 3, name: "raison", description: "Pourquoi", max_length: 300 },
+    { type: 4, name: "messages", description: "Supprimer ses messages récents", choices: [{ name: "Aucun", value: 0 }, { name: "Dernière heure", value: 3600 }, { name: "Dernières 24 h", value: 86400 }, { name: "7 derniers jours", value: 604800 }] }],
+}, {
+  name: "expulser", type: 1, description: "Expulser un membre (réservé à la personne qui gère Amano)", integration_types: [0], contexts: [0], default_member_permissions: String(1 << 1),
+  options: [{ type: 6, name: "membre", description: "Qui expulser", required: true }, { type: 3, name: "raison", description: "Pourquoi", max_length: 300 }],
+}, {
+  name: "timeout", type: 1, description: "Mettre un membre en timeout (réservé à la personne qui gère Amano)", integration_types: [0], contexts: [0], default_member_permissions: String(2 ** 40),
+  options: [{ type: 6, name: "membre", description: "Qui mettre en timeout", required: true }, { type: 3, name: "duree", description: "Ex. : 10 min, 2 h, 3 j (max 28 j) ; 0 pour retirer le timeout", max_length: 30 },
+    { type: 3, name: "raison", description: "Pourquoi", max_length: 300 }],
+}, {
+  name: "deban", type: 1, description: "Débannir quelqu'un par son ID (réservé à la personne qui gère Amano)", integration_types: [0], contexts: [0], default_member_permissions: String(1 << 2),
+  options: [{ type: 3, name: "id", description: "ID Discord de la personne", required: true, max_length: 25 }, { type: 3, name: "raison", description: "Pourquoi", max_length: 300 }],
 }];
 
 async function setupCommand(env) {
@@ -2064,6 +2172,14 @@ export class AmanoGateway {
     const q = m.content.replace(new RegExp(TRIGGER.source, "gi"), " ").replace(new RegExp(`<@!?${this.botId}>`, "g"), " ").replace(/^[\s,:;!?.\-]+|[\s,:;!?.\-]+$/g, "");
     const api = (path, body) => fetch("https://discord.com/api/v10" + path, { method: "POST", headers: { "content-type": "application/json", authorization: `Bot ${String(this.env.DISCORD_TOKEN).trim()}` }, body: JSON.stringify(body || {}) });
     await api(`/channels/${m.channel_id}/typing`);
+    const mod = m.guild_id ? modRequest(m.content, (m.mentions || []).filter(u => u.id !== this.botId), this.botId) : null;
+    if (mod && (mod.target || isOwner(this.env, uid))) {
+      const reply = body => api(`/channels/${m.channel_id}/messages`, { allowed_mentions: { parse: [] }, ...body, message_reference: { message_id: m.id, fail_if_not_exists: false } });
+      if (!isOwner(this.env, uid)) { await reply({ content: NOT_OWNER }); return; }
+      if (mod.target && (mod.action === "ban" || mod.action === "kick")) { await reply(modConfirm(mod)); return; }
+      await reply({ content: await doMod(this.env, m.guild_id, mod.action, mod.target, { seconds: mod.seconds, reason: mod.reason, by: m.author.username || "" }) });
+      return;
+    }
     const col = m.guild_id ? colorRequest(q) : null;
     if (col) {
       const roles = m.member?.roles || [];
@@ -2114,6 +2230,8 @@ export default {
       return json({ type: 4, data: familyMenu() });
     }
     if (i.type === 3 && String(i.data?.custom_id).startsWith("col:")) return colorComponent(env, i, ctx);
+    if (i.type === 2 && ["ban", "expulser", "timeout", "deban"].includes(i.data?.name)) return modCommand(env, i, ctx);
+    if (i.type === 3 && String(i.data?.custom_id).startsWith("mod:")) return modComponent(env, i, ctx);
     if (i.type === 3 && String(i.data?.custom_id).startsWith("pick:")) {               // choix dans un menu
       const owner = i.data.custom_id.slice(5), who = (i.member?.user || i.user || {}).id;
       if (who !== owner) return json({ type: 4, data: { content: fill(pickRand(LOCKED)), flags: 64 } });
@@ -2129,4 +2247,4 @@ export default {
 };
 
 // pour les tests (node) — ignoré par Cloudflare
-export { detectLang, english, EN, search, casual, aboutFGC, TALK, buildBrain, answer, respond, smalltalk, decorate, toMessage, verify, norm, ratio, closeMatches, loadCore, frenchify, colorRequest, ensureColorRoles, setColor, COLORS, familyMenu, shadeMenu };
+export { modRequest, doMod, parseDuration, isOwner, detectLang, english, EN, search, casual, aboutFGC, TALK, buildBrain, answer, respond, smalltalk, decorate, toMessage, verify, norm, ratio, closeMatches, loadCore, frenchify, colorRequest, ensureColorRoles, setColor, COLORS, familyMenu, shadeMenu };

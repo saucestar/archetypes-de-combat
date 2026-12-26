@@ -113,6 +113,18 @@ for (const [q, w] of [["salut", ""], ["hello", ""], ["merci !", ""], ["thanks", 
   }
   await check("un truc qui saute partout avec des projectiles", r => r.choices.length && !r.offTopic);
 }
+// modération : lecture des demandes écrites (l'exécution est réservée à AMANO_OWNER)
+{
+  const { modRequest, isOwner } = await import("./amano-worker.js");
+  const T = "<@123456789012345678>";
+  for (const [q, a, sec] of [[`ban ${T} pour spam`, "ban", 0], [`expulse ${T}`, "kick", 0], [`timeout ${T} 2h`, "timeout", 7200], [`mute ${T}`, "timeout", 600],
+    [`enlève le timeout de ${T}`, "untimeout", 0], ["deban 123456789012345678", "unban", 0], ["frame data de ryu", null, 0], ["mets moi en bleu", null, 0]]) {
+    const r = modRequest(q, [], "999"); const good = a === null ? r === null : r && r.action === a && r.seconds === sec && r.target === "123456789012345678";
+    if (!good) FAILS.push("modération " + q); console.log(good ? "OK   " : "ÉCHEC", "modération :", q, "→", JSON.stringify(r));
+  }
+  const g = isOwner({ AMANO_OWNER: "111111111111111111" }, "111111111111111111") && !isOwner({ AMANO_OWNER: "111111111111111111" }, "1") && !isOwner({}, "1");
+  if (!g) FAILS.push("propriétaire"); console.log(g ? "OK   " : "ÉCHEC", "seul le propriétaire peut modérer");
+}
 // réponses en anglais quand on écrit en anglais (et le français reste en français)
 {
   const { detectLang } = await import("./amano-worker.js");

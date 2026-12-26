@@ -3,6 +3,7 @@
 Garde les variables et secrets déjà configurés dans le tableau de bord (DISCORD_PUBLIC_KEY, DISCORD_APP_ID,
 DISCORD_TOKEN, mémoire KV…). Jeton d'API Cloudflare avec le modèle « Modifier les Cloudflare Workers » :
     CF_API_TOKEN=... python3 worker/deploy_api.py
+Facultatif : AMANO_OWNER=<ton ID Discord> pour autoriser la modération (ban, expulsion, timeout) à ce compte seulement.
 """
 import json, os, sys, urllib.request, urllib.error, uuid
 from pathlib import Path
@@ -30,6 +31,8 @@ def upload(account, with_migration):
         "bindings": [{"type": "durable_object_namespace", "name": "GATEWAY", "class_name": "AmanoGateway"}],
         "keep_bindings": ["plain_text", "secret_text", "kv_namespace"],
     }
+    if os.environ.get("AMANO_OWNER"):       # ID Discord de la personne qui peut demander ban / expulsion / timeout
+        meta["bindings"].append({"type": "plain_text", "name": "AMANO_OWNER", "text": os.environ["AMANO_OWNER"]})
     if with_migration:
         meta["migrations"] = {"new_tag": "v1", "new_sqlite_classes": ["AmanoGateway"]}
     b = "----amano" + uuid.uuid4().hex
