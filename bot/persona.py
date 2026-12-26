@@ -37,7 +37,7 @@ OUTRO = {
     "frame": ["Si c'est négatif en garde et que tu le spam, c'est un skill issue, pas un problème de perso.", "Lab ça 10 minutes et c'est validé.",
               "Retiens-le, ça fait +1000 aura quand tu punis au bon moment."],
     "punish": ["Bref, celui-là, en garde, t'es cuit.", "Le spammer en garde ? On est pas là pour souffrir."],
-    "char": ["Le training mode t'attend, bon courage.", "Main ça et ton rang va prendre cher. Dans le bon sens.", "Il a cuisiné, ce perso."],
+    "char": ["Le training mode t'attend, bon courage.", "Main-le sérieusement et ton rang va décoller.", "Bon perso. Fonce."],
     "compare": ["Spoiler : le gagnant c'est celui qui joue le mieux.", "La tier list, c'est pas une excuse. Enfin, un peu quand même."],
     "lex": ["Maintenant tu peux le placer en soirée. Ou pas.", "Voilà, t'as appris un mot, on applaudit."],
     "tier": ["Ton perso est en bas ? Skill issue, pas tier issue.", "À prendre avec des pincettes, hein. Les joueurs comptent plus que la liste."],
