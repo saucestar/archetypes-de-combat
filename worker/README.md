@@ -2,7 +2,8 @@
 
 Dans cette version, Amano répond à la commande **`/amano`**, par exemple `/amano question: frame data du 5MP de Ryu sur SF6`. Il garde tout le reste :
 
-- ses réponses et sa personnalité d'idol ;
+- ses réponses (questions en français ou en anglais) et sa personnalité (19 ans, française, un peu d'humour) ;
+- la commande **`/couleur`** pour la couleur du pseudo : 8 couleurs × 4 nuances, rôles créés à l'ouverture de `/setup` (permission « Gérer les rôles » nécessaire) ;
 - les menus réservés à l'auteur de la question ;
 - les liens vers le site.
 

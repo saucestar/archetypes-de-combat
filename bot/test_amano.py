@@ -1,4 +1,6 @@
 """Tests du cerveau d'Amano (sans Discord) : python3 test_amano.py"""
+import re
+
 from knowledge import Ctx, answer
 
 FAILS = []
@@ -57,6 +59,22 @@ check("Steve est où dans la tier list ultimate ?", has("S+", "#1"))
 # comparaisons
 check("fox ou falco sur melee ?", has("Fox vs Falco", "Contre"))
 check("ryu vs zangief sf6", has("Contre Zangief"))
+# anglais et français écrit vite
+check("what is a frame trap", has("Frame trap"))
+check("ryu's cr.mk frame data sf6", has("2MK", "Startup"))
+check("is ryu 2HP safe on sf6", has("punissable"))
+check("best characters in sf6", has("Tier list SF6"))
+check("who should i play in strive", has("Par quel perso", "Strive"))
+check("how to beat a zoner", has("Zoner", "contrer"))
+check("fox or falco in melee", has("Fox vs Falco"))
+check("what does okizeme mean", has("Okizeme"))
+check("Mario up special ultimate", has("Up B"))
+check("standing heavy kick ken sf6", has("5HK"))
+check("jumping medium punch ryu sf6", has("j.MP"))
+check("le poing moyen accroupi de ryu sf6", has("2MP"))
+check("c koi un frame trap", has("Frame trap"))
+check("smash vers le haut de mario ultimate", has("Up Smash"))
+check("dracaufeu ultimate", has("Dracaufeu"))
 # lexique
 check("c'est quoi un frame trap", has("Frame trap", "counter"))
 check("c'est quoi l'okizeme", has("Okizeme"))
@@ -88,10 +106,26 @@ check("un truc qui saute partout avec des projectiles", lambda r, t: bool(r.choi
 
 # personnalité (persona.py) : petite conversation et voix d'Amano autour des données
 import persona
-for q, want in [("salut", "Amano"), ("merci !", "!"), ("t'es trop mignonne", "Amano"), ("t'es qui ?", "idol")]:
+for q, want in [("salut", ""), ("hello", ""), ("merci !", ""), ("thanks", ""), ("t'es trop mignonne", ""), ("t'es qui ?", "19 ans"),
+                ("who are you", "19 ans"), ("quoi ?", "Quoicoubeh"), ("t'es nulle", "")]:
     r = persona.smalltalk(q)
-    good = bool(r) and want in r.text
+    good = bool(r) and want in r.text and not re.search(r"idol|~|ω|✧", r.text)
     FAILS.extend([] if good else [q]); print(("OK  " if good else "ÉCHEC"), q, "→", r.text[:60] if r else None)
+for q in ("frame data de ryu", "le perso le plus nul de sf6", "fox ou falco"):
+    good = persona.smalltalk(q) is None
+    FAILS.extend([] if good else ["bavardage " + q]); print(("OK  " if good else "ÉCHEC"), "pas du bavardage :", q)
+plain = persona.decorate(answer("5MP de Ryu SF6"), rand=lambda: 0.99)
+ref = persona.decorate(answer("2HP de Ryu SF6"), rand=lambda: 0)
+good = "\n\n*" not in plain.text and re.search(r"\n\n\*.+\*$", ref.text) and "-1" in plain.text
+FAILS.extend([] if good else ["références rares"]); print(("OK  " if good else "ÉCHEC"), "références rares :", ref.text.splitlines()[-1])
+# couleurs du pseudo
+import colors
+for q, want in [("mets moi en bleu marine", (4, 0)), ("je veux la couleur rouge pastel", (0, 3)), ("give me light green color", (3, 2)),
+                ("couleur", "menu"), ("enlève ma couleur", "off"), ("je veux du rose", (6, None)), ("frame data de ryu", None), ("je veux jouer ryu", None)]:
+    good = colors.color_request(q) == want
+    FAILS.extend([] if good else ["couleur " + q]); print(("OK  " if good else "ÉCHEC"), "couleur :", q, "→", colors.color_request(q))
+good = len(colors.COLOR_NAMES) == 32 and all(len(sh) == 4 for _, _, sh in colors.COLORS)
+FAILS.extend([] if good else ["32 couleurs"]); print(("OK  " if good else "ÉCHEC"), "8 couleurs × 4 nuances")
 r = persona.decorate(answer("5MP de Ryu SF6"))
 good = "-1" in r.text and r.fields[0][0] == "Startup"     # les données restent intactes
 FAILS.extend([] if good else ["decorate"]); print(("OK  " if good else "ÉCHEC"), "decorate garde la frame data")

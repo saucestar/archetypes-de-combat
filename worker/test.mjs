@@ -71,9 +71,36 @@ await check("un perso au hasard sur strive", has("hasard", "Strive"));
 await check("iron man", has("Iron Man"));
 await check("aide", has("Exemples"));
 await check("un truc qui saute partout avec des projectiles", r => r.choices.length && !r.confident);
-for (const [q, w] of [["salut", "Amano"], ["merci !", "!"], ["t'es trop mignonne", "Amano"], ["t'es qui ?", "idol"]]) {
-  const s = smalltalk(q); const good = !!s && s.text.includes(w); if (!good) FAILS.push(q);
+// anglais (et français écrit vite) : mêmes réponses qu'en français
+await check("what is a frame trap", has("Frame trap"));
+await check("ryu's cr.mk frame data sf6", has("2MK", "Startup"));
+await check("is ryu 2HP safe on sf6", has("punissable"));
+await check("best characters in sf6", has("Tier list SF6"));
+await check("who should i play in strive", has("Par quel perso", "Strive"));
+await check("how to beat a zoner", has("Zoner", "contrer"));
+await check("fox or falco in melee", has("Fox vs Falco"));
+await check("characters like ryu sf6", has("Terry"));
+await check("what does okizeme mean", has("Okizeme"));
+await check("Mario up special ultimate", has("Up B"));
+await check("standing heavy kick ken sf6", has("5HK"));
+await check("jumping medium punch ryu sf6", has("j.MP"));
+await check("weight of bowser ultimate", has("Poids"));
+await check("le poing moyen accroupi de ryu sf6", has("2MP"));
+await check("c koi un frame trap", has("Frame trap"));
+await check("jsp qui jouer sur sf6", has("Par quel perso"));
+await check("smash vers le haut de mario ultimate", has("Up Smash"));
+await check("dracaufeu ultimate", has("Dracaufeu"));
+// personnalité : 19 ans, sans kaomojis ni « idol »
+for (const [q, w] of [["salut", ""], ["hello", ""], ["merci !", ""], ["thanks", ""], ["t'es trop mignonne", ""], ["t'es qui ?", "19 ans"], ["who are you", "19 ans"], ["quoi ?", "Quoicoubeh"], ["t'es nulle", ""]]) {
+  const s = smalltalk(q); const good = !!s && s.text.includes(w) && !/idol|~|ω|✧/.test(s.text); if (!good) FAILS.push(q);
   console.log(good ? "OK   " : "ÉCHEC", q, "→", s?.text.slice(0, 50));
+}
+for (const q of ["frame data de ryu", "le perso le plus nul de sf6", "fox ou falco"]) { const good = smalltalk(q) === null; if (!good) FAILS.push("bavardage " + q); console.log(good ? "OK   " : "ÉCHEC", "pas du bavardage :", q); }
+{
+  const { decorate } = await import("./amano-worker.js");
+  const plain = decorate(await answer(B, load, "5MP de Ryu SF6"), () => 0.99), ref = decorate(await answer(B, load, "2HP de Ryu SF6"), () => 0);
+  const good = !plain.text.includes("\n\n*") && /\n\n\*.+\*$/.test(ref.text) && plain.text.includes("-1");
+  console.log(good ? "OK   " : "ÉCHEC", "références rares (pas de phrase de fin la plupart du temps) :", ref.text.split("\n").pop()); if (!good) FAILS.push("outro");
 }
 r = await respond(B, load, "5MP de Ryu SF6");
 const msg = toMessage({}, r, "111", "Alice");

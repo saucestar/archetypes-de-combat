@@ -86,14 +86,91 @@ NICK = {
     "deviljin": ["dvj", "devil jin"], "armorking": ["ak", "armor king"], "kunimitsu": ["kuni"], "dragunov": ["drag"],
     "fahkumram": ["fahk"], "miaryzo": ["mary", "miary zo"], "rogerjr": ["roger"], "ganondorf": ["ganon"],
     "miiswordfighter": ["epeiste mii", "mii epeiste"], "miibrawler": ["bagarreur mii", "mii bagarreur"], "miigunner": ["tireur mii", "mii tireur"],
+    # noms français officiels (Smash)
+    "villager": ["villageois", "villageoise"], "isabelle": ["marie"], "wiifittrainer": ["entraineuse wii fit", "entraineur wii fit", "wii fit"],
+    "duckhunt": ["duo duck hunt", "duck hunt"], "toonlink": ["link cartoon", "toon link", "tink"], "darkpit": ["pit malefique", "dark pit"],
+    "darksamus": ["samus sombre", "dark samus"], "ptsquirtle": ["carapuce"], "ptivysaur": ["herbizarre"],
+    "greninja": ["amphinobi"], "incineroar": ["felinferno"], "piranhaplant": ["plante piranha"],
+    "rob": ["robot"], "bowserjr": ["bowser jr", "bowser junior"], "hero": ["heros"], "metaknight": ["meta knight", "metaknight"], "robin": ["daraen"],
+    "diddykong": ["diddy"], "littlemac": ["little mac"], "pyra": ["homura"], "mythra": ["hikari"], "megaman": ["mega man"],
 }
+NICK["ptcharizard"] += ["dresseur de pokemon", "dracaufeu"]
+NICK["kingkrool"] += ["roi k rool"]
+
+# français écrit vite (SMS) : remplacé avant l'analyse de la question
+SMS = {
+    "koi": "quoi", "kwa": "quoi", "kel": "quel", "kele": "quelle", "kelle": "quelle", "kels": "quels", "ke": "que", "kom": "comment", "komen": "comment",
+    "koment": "comment", "cmt": "comment", "cmnt": "comment", "coment": "comment", "commant": "comment", "pk": "pourquoi", "pq": "pourquoi", "prk": "pourquoi",
+    "pkoi": "pourquoi", "pourkoi": "pourquoi", "jsp": "je sais pas", "jsais": "je sais", "chui": "je suis", "chuis": "je suis", "jsui": "je suis",
+    "jsuis": "je suis", "jveux": "je veux", "jvx": "je veux", "jpeux": "je peux", "jcomprend": "je comprends", "jcomprends": "je comprends",
+    "jarrive": "j arrive", "bcp": "beaucoup", "mtn": "maintenant", "ds": "dans", "tt": "tout", "pr": "pour", "pa": "pas", "ya": "il y a", "cest": "c est",
+    "ckoi": "c est quoi", "cquoi": "c est quoi", "kesk": "qu est ce", "keske": "qu est ce que", "kesske": "qu est ce que", "quesque": "qu est ce que",
+    "perssos": "persos", "persso": "perso", "fd": "frame data", "tl": "tier list", "tierliste": "tier list", "tierlist": "tier list", "combau": "combo",
+    "balayette": "sweep", "balayage": "sweep", "deb": "debutant", "noobs": "noob",
+    "tkt": "", "tqt": "", "jpp": "", "mdr": "", "ptdr": "", "lol": "", "xd": "", "wsh": "", "wesh": "", "frr": "", "frero": "", "frerot": "", "bro": "", "quoicoubeh": "",
+}
+STRENGTH = {"faible": "l", "leger": "l", "legere": "l", "petit": "l", "petite": "l", "moyen": "m", "moyenne": "m", "fort": "h", "forte": "h", "lourd": "h", "lourde": "h", "gros": "h"}
+POSTURE = {"debout": "5", "accroupi": "2", "accroupie": "2", "baisse": "2", "baissee": "2", "bas": "2", "saute": "j", "sautant": "j", "saut": "j", "air": "j"}
+_B = r"(?<![a-z0-9])"
+_E = r"(?![a-z0-9])"
+# anglais : tournures ramenées à leur équivalent français, compris par le reste du moteur (l'ordre compte)
+EN = [
+    (_B + r"(?:standing|stand|st|s) (light|medium|heavy|lp|mp|hp|lk|mk|hk)", r"debout \1"),
+    (_B + r"(?:crouching|crouch|cr) (light|medium|heavy|lp|mp|hp|lk|mk|hk)", r"accroupi \1"),
+    (_B + r"(?:jumping|jump) (light|medium|heavy|lp|mp|hp|lk|mk|hk)", r"saut \1"),
+    (_B + r"(light|medium|heavy) (punch|kick)" + _E, lambda m: ("poing " if m[2] == "punch" else "pied ") + {"light": "faible", "medium": "moyen", "heavy": "fort"}[m[1]]),
+    (_B + r"(up|down|side|neutral) special" + _E, r"\1 b"),
+    (_B + r"(?:how (?:do (?:i|you) |to |can i )?(?:beat|fight|play against|deal with)|how to counter|counter play against)" + _E, "comment jouer contre"),
+    (_B + r"(?:who should i (?:play|pick|main|start with)|which (?:character|char) should i (?:play|pick|main)|who to (?:play|pick|main)|(?:best |good |easy )?(?:characters?|chars?) for (?:beginners?|new players?|newbies?)|i m new|im new|new player|getting started|where to start|start with|beginners?|easiest characters?|easy characters?)" + _E, "quel perso pour debuter"),
+    (_B + r"(?:what s|whats|what is|what are|what does|what do|what)" + _E, "c est quoi"),
+    (_B + r"(?:meaning|means|mean|definition|define|stand for|stands for)" + _E, "veut dire"),
+    (_B + r"(?:how (?:do (?:i|you) |to |can i |should i )?play(?: as)?|tips|tip|advice|how to get better (?:with|at)|gameplan for)" + _E, "comment jouer"),
+    (_B + r"(?:best characters?|best chars?|strongest|top characters?|best in the game|ranking|rankings)" + _E, "meilleurs persos"),
+    (_B + r"(?:fastest|quickest)(?: moves?| attacks?| buttons?)?" + _E, "plus rapide"),
+    (_B + r"(?:tutorials?|videos?|vods?)" + _E, "tuto"),
+    (_B + r"(?:who plays|best players?|pro players?|top players?|players)" + _E, "joueurs"),
+    (_B + r"(?:characters? like|chars? like|similar to|similar|same as|alternatives? to)" + _E, "comme"),
+    (_B + r"weight" + _E, "poids"), (_B + r"(?:run speed|walk speed|speed)" + _E, "vitesse"),
+    (_B + r"(?:against|versus)" + _E, "contre"), (_B + r"(?:difference between|difference)" + _E, "difference entre"),
+    (_B + r"(?:random character|random char|pick a character for me|pick for me)" + _E, "perso au hasard"),
+    (_B + r"or" + _E, "ou"), (_B + r"(?:is it|is) (safe|punishable|unsafe)", r"\1"),
+]
+_S = "|".join(STRENGTH)
+_P = "|".join(POSTURE)
+
+
+def frenchify(q: str) -> str:
+    """Traduit l'anglais et le français parlé (« c koi », « poing moyen accroupi », « cr mk », « what is a frame trap ») vers ce que le moteur comprend."""
+    for pat, to in EN:
+        q = re.sub(pat, to, q)
+    q = " ".join(x for x in (SMS.get(w, w) for w in q.split()) if x)
+    q = re.sub(_B + r"c (quoi|koi)" + _E, "c est quoi", q)
+    q = re.sub(_B + r"c qui" + _E, "c est qui", q)
+    q = re.sub(_B + r"(?:en l air|en saut)" + _E, "saut", q)
+    q = re.sub(_B + r"en bas" + _E, "bas", q)
+    q = re.sub(_B + r"vers (?:le |la |l )?(haut|bas|avant|arriere|derriere)" + _E, r"\1", q)
+    q = re.sub(_B + r"derriere" + _E, "arriere", q)
+    q = re.sub(_B + r"attaques? aeriennes?" + _E, "aerien", q)
+    q = re.sub(_B + r"aeriennes?" + _E, "aerien", q)
+    q = re.sub(_B + r"attaques? (?:en |de )?cour(?:se|ant)" + _E, "attaque course", q)
+    q = re.sub(_B + r"(?:coup|attaque)s? speciale?s?" + _E, "special", q)
+    q = re.sub(_B + r"speciale" + _E, "special", q)
+    # boutons de Street Fighter dits en français : « poing moyen accroupi » → 2mp, « mp accroupi » → 2mp
+    q = re.sub(_B + rf"(?:({_P}) )?(?:coup de )?(poing|pied) ({_S})(?: ({_P}))?" + _E,
+               lambda m: POSTURE.get(m[4] or m[1] or "", "5") + STRENGTH[m[3]] + ("p" if m[2] == "poing" else "k"), q)
+    q = re.sub(_B + rf"([lmh][pk]) ({_P})" + _E, lambda m: POSTURE[m[2]] + m[1], q)
+    q = re.sub(_B + rf"({_P}) ([lmh][pk])" + _E, lambda m: POSTURE[m[1]] + m[2], q)
+    q = re.sub(_B + r"j([lmh][pk])" + _E, r"j \1", q)
+    return re.sub(" +", " ", q).strip()
 
 _STOP = set(norm("""amano trouve trouver donne donner montre montrer moi la le les de des du un une sur dans pour avec et ou
 quel quelle quels quelles est c ce cet cette qui que quoi comment frame data framedata stp svp sil te plait please the of in
 perso personnage character fiche infos info jeu sur contre vs il elle a au aux en se son sa ses mon ma mes ton ta tes
 jouer joue joues joueur joueurs perdu sais pas quoi meilleur meilleurs persos main mains guide combo combos tier list liste
 conseil conseils aide aider bon bonne fort forte nul nulle debut debutant commencer comment pourquoi quand jsuis suis veux
-faut faire mieux plus moins rapide rapides coup coups par pour sans chez ici la-bas""").split())
+faut faire mieux plus moins rapide rapides coup coups par pour sans chez ici la-bas
+what whats is are the a an of for on in to how do does i me my you your with and or which who best character characters char
+should play pick can it its his her about tell show give please data move moves attack attacks good bad game list""").split())
 
 # ------------------------------------------------------------------ index des persos
 _CHAR_KEYS: list[tuple[str, str]] = []      # (clé normalisée, id)
@@ -282,25 +359,25 @@ class Ctx:
 
 
 INTENTS = {
-    "frame": ["frame", "framedata", "startup", "on block", "onblock", "on hit", "frames", "active", "recovery", "degats", "hitbox", "donnees"],
+    "frame": ["frame", "framedata", "demarrage", "sur garde", "en garde", "a la garde", "combien de frames", "damage", "frame advantage", "startup", "on block", "onblock", "on hit", "frames", "active", "recovery", "degats", "hitbox", "donnees"],
     "fast": ["plus rapide", "plus rapides", "fastest", "le plus vite", "coup rapide"],
     "safe": ["safe", "punissable", "punishable", "unsafe", "punir", "punish", "risque", "safe en garde", "safe on block"],
-    "tier": ["tier", "tierlist", "tier list", "classement", "rang", "meilleur perso", "meilleurs persos", "top tier", "broken", "le plus fort", "les plus forts", "fort", "nul", "meilleur", "meilleurs", "meilleure", "meilleures"],
+    "tier": ["tier", "tierlist", "tier list", "classement", "rang", "meilleur perso", "meilleurs persos", "top tier", "broken", "le plus fort", "les plus forts", "fort", "nul", "meilleur", "meilleurs", "meilleure", "meilleures", "op", "pete", "petes", "cheate", "cheat", "abuse", "trop fort"],
     "guide": ["guide", "comment jouer", "gameplan", "conseil", "conseils", "apprendre", "strategie", "jouer"],
-    "combo": ["combo", "combos", "bnb", "bread and butter", "enchainement", "enchainements"],
+    "combo": ["combo", "combos", "combo routes", "bnbs", "bnb", "bread and butter", "enchainement", "enchainements"],
     "video": ["video", "videos", "tuto", "tutos", "tutoriel", "youtube", "vod", "regarder"],
     "players": ["joueur", "joueurs", "pro", "pros", "top player", "top players", "qui joue", "mains"],
     "stats": ["poids", "vitesse", "vitalite", "vie", "taille", "saut", "stats", "statistiques", "chute", "course", "marche", "dash"],
     "similar": ["comme", "ressemble", "similaire", "similaires", "pareil", "equivalent", "si j aime", "proche de"],
     "compare": ["vs", "contre", "versus", "ou", "entre", "compare", "comparer", "difference", "mieux que", "matchup", "mu"],
-    "beginner": ["debuter", "debutant", "debutants", "commencer", "quel perso", "quel personnage", "quoi jouer", "qui jouer", "premier perso", "noob", "nouveau", "facile", "simple"],
-    "define": ["c est quoi", "cest quoi", "definition", "definir", "veut dire", "signifie", "ca veut dire", "explique", "qu est ce", "quest ce", "kesako"],
+    "beginner": ["debuter", "debutant", "debutants", "commencer", "quel perso", "quel personnage", "quoi jouer", "qui jouer", "premier perso", "noob", "nouveau", "facile", "simple", "debute", "je commence", "quel perso prendre", "qui prendre", "je joue qui", "qui main", "par qui commencer"],
+    "define": ["c est quoi", "cest quoi", "definition", "definir", "veut dire", "signifie", "ca veut dire", "explique", "qu est ce", "quest ce", "kesako", "ca veut dire quoi", "c est qui"],
     "random": ["au hasard", "random", "aleatoire", "au pif", "tire un perso"],
     "ironman": ["iron man", "ironman", "randomizer"],
     "help": ["aide", "help", "que sais tu", "tu sais faire", "commandes", "comment ca marche", "qui es tu"],
     "site": ["site", "lien", "url"],
 }
-FOLLOW = {"et", "son", "sa", "ses", "lui", "elle", "il", "aussi", "pareil", "meme"}
+FOLLOW = {"et", "son", "sa", "ses", "lui", "elle", "il", "aussi", "pareil", "meme", "his", "her", "its", "and", "also", "about"}
 PUN = {"s": 4, "g": 5, "t": 10, "u": 5}     # frames : en dessous de -PUN, le coup est punissable en garde
 
 VS_TIPS = {
@@ -606,7 +683,7 @@ def arch_reply(a: dict, games: list[str]) -> Reply:
 
 # ------------------------------------------------------------------ point d'entrée
 def answer(question: str, ctx: Ctx | None = None, now: float = 0.0) -> Reply:
-    q = norm(question)
+    q = frenchify(norm(question))
     if not q:
         return help_reply()
     it = intents(q)

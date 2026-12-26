@@ -31,7 +31,11 @@ Il tourne entièrement en local, sans IA externe ni clé d'API. Ses réponses vi
 | « Amano, Ryu » | Ryu existe dans deux jeux : il demande lequel avec un menu |
 | Question floue | un menu des sujets les plus proches |
 
-**Personnalité** (`persona.py`) : Amano parle comme une idol des jeux de combat, pétillante et encourageante. Elle ouvre chaque réponse par une petite phrase avec un kaomoji (« Tadaa~ ! Le coup est décortiqué (*^▽^*) ») et termine par un encouragement (« Ganbatte en training mode ! ⭐ »). Elle répond aussi aux bonjours, aux mercis, aux compliments et à « t'es qui ? ». Seul le ton change : les chiffres, les tableaux et les liens restent exacts. Pour ajuster sa façon de parler, modifie les listes de phrases au début de `persona.py`.
+**Personnalité** (`persona.py`) : Amano a 19 ans, elle est française et parle normalement : elle tutoie, va droit au but et a un peu d'humour. Les références TikTok (« skill issue », « +1000 aura », « quoicoubeh »…) ne sortent que de temps en temps, quand ça tombe bien : une réponse sur trois environ a une petite phrase de fin. Elle répond aussi aux bonjours, aux mercis, aux compliments et à « t'es qui ? ». Seul le ton change : les chiffres, les tableaux et les liens restent exacts. Pour ajuster sa façon de parler, modifie les listes de phrases au début de `persona.py`.
+
+**Langues** : elle comprend les questions en anglais (« what is a frame trap », « ryu's cr.mk », « who should I play in Strive ») et le français écrit vite (« c koi », « jsp qui jouer »), les boutons dits en toutes lettres (« poing moyen accroupi » = 2MP) et les noms français des persos (Rondoudou, Dracaufeu, Villageois…). Elle répond toujours en français.
+
+**Couleur du pseudo** (`colors.py`) : 8 couleurs (rouge, orange, jaune, vert, bleu, violet, rose, noir et blanc), chacune en 4 nuances (la plus profonde, foncé, clair, pastel ; par exemple rouge bordeaux, rouge foncé, rouge clair, rouge pastel). La commande `/couleur` ouvre un menu visible de toi seul : tu choisis la couleur, puis la nuance. Tu peux aussi écrire « Amano, mets-moi en bleu marine » ou « Amano, enlève ma couleur ». Les 32 rôles sont créés au besoin et rangés par couleur juste sous le rôle d'Amano. Il faut donner à Amano la permission « Gérer les rôles ».
 
 **Menus de choix** : seul l'auteur de la question peut s'en servir. Les autres reçoivent un message visible d'eux seuls. Les menus expirent au bout de 5 minutes.
 

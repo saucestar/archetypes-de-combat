@@ -1,63 +1,66 @@
-"""La personnalité d'Amano : une idol des jeux de combat, pétillante et encourageante.
+"""La personnalité d'Amano : 19 ans, française, joue aux jeux de combat depuis le collège.
 
-Elle habille les réponses (une phrase d'accroche avant, un encouragement après, des kaomojis),
-répond aux bonjours, mercis et compliments, et donne sa voix aux messages du bot.
-Les données (frame data, tableaux, liens) ne sont jamais modifiées : seul le ton change.
+Elle parle normalement, tutoie et va droit au but. Les références TikTok et l'argot ne sortent que de temps
+en temps (OUTRO_CHANCE), quand ça tombe bien, jamais à chaque phrase. Elle répond aux bonjours, mercis et
+compliments, en français comme en anglais. Les données (frame data, tableaux, liens) ne sont jamais modifiées :
+seul le ton change.
 """
 from __future__ import annotations
 
 import random
 import re
 
-from knowledge import Reply, norm, has_phrase
+from knowledge import Reply, norm, has_phrase, frenchify
 
-KAO = ["(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧", "(๑˃ᴗ˂)ﻭ", "(っ˘ω˘ς )", "٩(◕‿◕)۶", "(≧◡≦)", "☆(ゝω・)v", "(｡•̀ᴗ-)✧", "ヽ(>∀<☆)ノ", "(*^▽^*)", "✧٩(ˊᗜˋ*)و✧"]
-SHY = ["(〃▽〃)", "(⁄ ⁄>⁄ ▽ ⁄<⁄ ⁄)", "(*/ω＼*)", "(〃ω〃)"]
-SAD = ["(｡•́︿•̀｡)", "(´；ω；`)", "(＞﹏＜)"]
-SPARK = ["✨", "💖", "🌟", "🎀", "⭐", "💫"]
+OUTRO_CHANCE = 0.3
 
 INTRO = {
-    "frame": ["Frame data toute fraîche, rien que pour toi~ {k}", "Et voilà les chiffres, servis avec le sourire ! {k}",
-              "Amano a sorti son carnet de frames ! {k}", "Tadaa~ ! Le coup est décortiqué {k}"],
-    "char": ["Ooh, {name} ! Excellent choix~ {k}", "{name} ? Amano adore ce perso ! {k}", "Voici la fiche de {name}, toute pimpante~ {k}",
-             "Présentation spéciale : {name} ! {k}"],
-    "compare": ["Un duel au sommet ! Que le meilleur gagne~ {k}", "Face-à-face ! Amano a préparé le comparatif {k}"],
-    "lex": ["Petite leçon d'Amano-sensei ! {k}", "Retiens bien celui-là, c'est important~ {k}", "Vocabulaire de la FGC, en avant ! {k}"],
-    "arch": ["Parlons style de jeu ! {k}", "Chaque archétype a son charme~ {k}"],
-    "tier": ["Le classement officiel ! Mais ton perso préféré reste le meilleur dans ton cœur~ {k}", "Voici la tier list ! Ne la prends pas trop au sérieux, hein ? {k}"],
-    "beginner": ["Bienvenue dans la FGC ! Amano va t'accompagner pas à pas~ {k}", "Un nouveau challenger ! Amano est trop contente {k}"],
-    "choices": ["Hmm… Amano hésite un peu {s}", "Oups, Amano n'est pas sûre d'avoir compris {s}", "Aide Amano à viser juste~ {s}"],
-    "ambig": ["Oh, il y en a plusieurs ! Tu parles duquel ? {k}", "Plusieurs persos portent ce nom~ Lequel veux-tu ? {k}"],
-    "random": ["La roulette d'Amano a parlé ! {k}"],
-    "other": ["Et voilà~ {k}", "Amano est là pour toi ! {k}"],
+    "frame": ["Voilà ce que ça donne :", "Les chiffres :", "Tiens :", ""],
+    "char": ["{name}, bon choix.", "Ok, {name}.", "Alors, {name} :", ""],
+    "compare": ["Ok, je te pose les deux côte à côte.", "Le face-à-face :"],
+    "lex": ["", "Alors :", "Facile, celle-là."],
+    "arch": ["", "Le style de jeu en bref :"],
+    "tier": ["Le classement actuel :", ""],
+    "beginner": ["Bienvenue dans la FGC !", "Bonne question, et la réponse est plus simple qu'on croit."],
+    "choices": ["J'ai pas tout capté, tu parles de quoi ?", "Hmm, j'hésite entre plusieurs trucs.", "Pas sûre d'avoir compris. C'est l'un de ceux-là ?"],
+    "ambig": ["Y'en a plusieurs avec ce nom. Lequel ?", "Plusieurs jeux ont ce perso, tu parles duquel ?"],
+    "random": [""],
+    "other": [""],
 }
-OUTRO = ["Ganbatte en training mode ! {e}", "Tu vas tout casser, Amano y croit ! {e}", "On se retrouve en ranked~ {e}",
-         "Pense à t'hydrater entre deux sets ! {e}", "Fighting ! {e}", "Un set à la fois, et tu vas progresser ! {e}",
-         "Amano te soutient depuis les gradins ! {e}"]
+# lignes de fin rares, choisies selon le contexte : c'est là que sortent les références
+OUTRO = {
+    "frame": ["Si c'est négatif en garde et que tu le spam, c'est un skill issue, pas un problème de perso.", "Lab ça 10 minutes et c'est validé.",
+              "Retiens-le, ça fait +1000 aura quand tu punis au bon moment."],
+    "punish": ["Bref, celui-là, en garde, t'es cuit.", "Le spammer en garde ? On est pas là pour souffrir."],
+    "char": ["Le training mode t'attend, bon courage.", "Main ça et ton rang va prendre cher. Dans le bon sens.", "Il a cuisiné, ce perso."],
+    "compare": ["Spoiler : le gagnant c'est celui qui joue le mieux.", "La tier list, c'est pas une excuse. Enfin, un peu quand même."],
+    "lex": ["Maintenant tu peux le placer en soirée. Ou pas.", "Voilà, t'as appris un mot, on applaudit."],
+    "tier": ["Ton perso est en bas ? Skill issue, pas tier issue.", "À prendre avec des pincettes, hein. Les joueurs comptent plus que la liste."],
+    "beginner": ["Et surtout, prends celui qui te donne envie. Le reste, ça vient.", "Tu vas te faire défoncer au début, c'est normal. Tout le monde est passé par là."],
+    "arch": ["Chaque style a ses victimes. Choisis ton camp."],
+    "random": ["Le hasard a parlé, on discute pas.", "Pas de remboursement."],
+    "other": [],
+}
 
-GREET = ["Konnichiwa~ ! Ici Amano, ton idol des jeux de combat {k} Pose-moi une question : frame data, persos, combos, lexique…",
-         "Coucou ! Amano est en pleine forme aujourd'hui {k} Qu'est-ce que je peux faire pour toi ?",
-         "Yahoo~ ! Amano à ton service {k} Demande-moi n'importe quel perso ou coup !"]
-THANKS = ["De rien~ ! Amano est toujours là pour toi {k}", "Avec plaisir ! Reviens quand tu veux {k}", "Hehe, merci à toi ! {k}"]
-COMPLI = ["Kyaa~ ! Tu vas faire rougir Amano {s}", "Ehehe… merci, Amano est toute gênée {s}", "M-merci ! Amano va donner le meilleur d'elle-même {s}"]
-WHO = ("Je suis **Amano**, l'idol officielle d'Archétypes de Combat {k} Mon rêve ? Que tout le monde progresse en jeu de combat ! "
-       "Je connais la frame data, les combos, les tier lists et le lexique de Melee, Ultimate, SF6, Strive et Tekken 8.")
-LOVE = ["Amano aime tous les persos du roster ! Mais chut… elle a un faible pour les shotos {k}", "Le meilleur perso, c'est celui qui te rend heureux en jeu {k}"]
+GREET = ["Salut ! Dis-moi ce que tu cherches : un perso, un coup, une tier list…", "Coucou, ça dit quoi ? Pose ta question.", "Yo. Je t'écoute."]
+THANKS = ["Avec plaisir !", "De rien, reviens quand tu veux.", "Pas de souci 🫡"]
+COMPLI = ["Arrête, tu vas me faire rougir. Bon, t'avais une question ?", "Merci, je prends. +100 aura pour toi.", "C'est gentil. Je le note quelque part."]
+WHO = ("Moi c'est **Amano**, 19 ans, je traîne sur Archétypes de Combat. Je connais la frame data, les combos, les tier lists et le lexique "
+       "de Melee, Ultimate, SF6, Strive et Tekken 8. Oui, j'ai peut-être un peu trop de temps libre.")
+LOVE = ["Team shotos, je l'assume. Ryu c'est la base.", "Mon cœur dit Ryu, ma tier list dit autre chose. On fait avec."]
+INSULT = ["Ratio. Bon, plus sérieusement, dis-moi ce qui va pas.", "Ok. Tu veux une réponse ou juste un câlin ?"]
+QUOI = "Quoicoubeh. Pardon, j'ai pas pu m'en empêcher. Tu voulais savoir quoi ?"
 
-HELP_INTRO = "Konnichiwa~ ! Ici **Amano**, ton idol des jeux de combat {k}\nÉcris **Amano** suivi de ta question, et je réponds en chantant ! Par exemple :\n"
+HELP_INTRO = "Salut, moi c'est **Amano**. Écris « Amano » suivi de ta question (en français ou en anglais). Par exemple :\n"
 
-LOCKED = ["Ce menu est réservé à la personne qui a posé la question~ Écris « Amano » suivi de ta propre question, et je m'occupe de toi aussi ! {k}",
-          "Hé hé, pas touche~ Ce menu appartient à quelqu'un d'autre ! Pose-moi ta question et j'en fais un rien que pour toi {k}"]
-EXPIRED = "Ce menu s'est endormi… repose ta question à Amano ! (－ω－) zzZ"
-FOOTER = "Amano ✧ Archétypes de Combat · pour {who}"
-
-
-def k() -> str:
-    return random.choice(KAO)
+LOCKED = ["Ce menu, c'est pas le tien 👀 Écris « Amano » avec ta question et je t'en fais un.",
+          "Pas touche, c'est le menu de quelqu'un d'autre. Pose ta question et j'en fais un pour toi."]
+EXPIRED = "Ce menu a expiré. Repose ta question."
+FOOTER = "Amano · Archétypes de Combat · pour {who}"
 
 
 def _fill(t: str, **kw) -> str:
-    return t.format(k=k(), s=random.choice(SHY), e=random.choice(SPARK), **kw)
+    return t.replace("{name}", kw.get("name", ""))
 
 
 def kind_of(r: Reply) -> str:
@@ -85,39 +88,50 @@ def kind_of(r: Reply) -> str:
     return "other"
 
 
-def decorate(r: Reply) -> Reply:
+def outro_for(kind: str, r: Reply, rand=random.random) -> str:
+    if rand() >= OUTRO_CHANCE:
+        return ""
+    pool = OUTRO["punish"] if kind == "frame" and "**punissable**" in r.text else OUTRO.get(kind, [])
+    return "\n\n*" + random.choice(pool) + "*" if pool else ""
+
+
+def decorate(r: Reply, rand=random.random) -> Reply:
     """Ajoute la voix d'Amano autour de la réponse, sans toucher aux données."""
     kind = kind_of(r)
     name = r.title.split(" · ")[0] if r.title else "ce perso"
     intro = _fill(random.choice(INTRO.get(kind, INTRO["other"])), name=name)
-    # textes neutres de la recherche remplacés par la voix d'Amano
     body = re.sub(r"^(Je ne suis pas sûr d'avoir compris\. |Ce nom existe dans plusieurs jeux\. |Plusieurs coups correspondent[^.]*\. )", "", r.text)
-    body = body.replace("Tu cherches l'un de ces sujets ?", "Tu cherches l'un de ces sujets ? Choisis dans le menu juste en dessous~")
-    outro = "" if kind in ("choices", "ambig") else "\n\n*" + _fill(random.choice(OUTRO)) + "*"
+    body = body.replace("Tu cherches l'un de ces sujets ?", "Choisis dans le menu juste en dessous.")
+    outro = "" if kind in ("choices", "ambig") else outro_for(kind, r, rand)
     r.text = f"{intro}\n{body}".strip() + outro
-    if r.choices_prompt:
-        r.choices_prompt = r.choices_prompt + " ✧"
     return r
 
 
 def smalltalk(question: str) -> Reply | None:
-    """Bonjours, mercis, compliments… Renvoie None si c'est une vraie question de jeu."""
-    q = norm(question)
-    words = q.split()
+    """Bonjours, mercis, compliments… (français ou anglais). Renvoie None si c'est une vraie question de jeu."""
+    q = frenchify(norm(question))
+    n = len(q.split())
     if not q:
         return None
-    if len(words) <= 6 and any(has_phrase(q, w) for w in ("merci", "thanks", "thx", "arigato", "arigatou", "trop bien", "parfait", "genial")):
-        return Reply(text=_fill(random.choice(THANKS)), color=0xFF6FCF)
-    if len(words) <= 8 and any(has_phrase(q, w) for w in ("mignonne", "belle", "jolie", "adorable", "kawaii", "je t aime", "t es la meilleure", "tu es la meilleure", "trop forte", "best bot")):
-        return Reply(text=_fill(random.choice(COMPLI)), color=0xFF6FCF)
-    if any(has_phrase(q, w) for w in ("qui es tu", "t es qui", "tu es qui", "presente toi", "c est qui amano")):
-        return Reply(title="Amano ✧ idol des jeux de combat", text=_fill(WHO), color=0xFF6FCF, links=[("Le site", "#accueil")])
-    if any(has_phrase(q, w) for w in ("ton perso prefere", "ton main", "tu mains qui", "tu joues qui", "ton perso favori")):
-        return Reply(text=_fill(random.choice(LOVE)), color=0xFF6FCF)
-    if len(words) <= 4 and any(has_phrase(q, w) for w in ("salut", "bonjour", "coucou", "hello", "yo", "hey", "konnichiwa", "bonsoir", "wesh", "cc")):
-        return Reply(text=_fill(random.choice(GREET)), color=0xFF6FCF)
+    say = lambda t: Reply(text=t, color=0xFF6FCF)
+    any_ = lambda ws: any(has_phrase(q, w) for w in ws)
+    if q in ("quoi", "hein quoi", "c est quoi"):
+        return say(QUOI)
+    if n <= 6 and any_(("merci", "thanks", "thank you", "thx", "ty", "trop bien", "parfait", "genial", "nickel")):
+        return say(random.choice(THANKS))
+    if n <= 6 and any_(("t es nulle", "tu es nulle", "t es nul", "t es bete", "useless", "you suck", "sers a rien", "tu sers a rien")):
+        return say(random.choice(INSULT))
+    if n <= 8 and any_(("mignonne", "belle", "jolie", "adorable", "je t aime", "t es la meilleure", "tu es la meilleure", "trop forte", "best bot",
+                        "you re the best", "love you", "cute")):
+        return say(random.choice(COMPLI))
+    if any_(("qui es tu", "t es qui", "tu es qui", "presente toi", "c est qui amano", "c est quoi amano", "who are you", "who r u")):
+        return Reply(title="Amano", text=WHO, color=0xFF6FCF, links=[("Le site", "#accueil")])
+    if any_(("ton perso prefere", "ton main", "tu mains qui", "tu joues qui", "ton perso favori", "your main", "who do you main")):
+        return say(random.choice(LOVE))
+    if n <= 4 and any_(("salut", "bonjour", "coucou", "hello", "yo", "hey", "hi", "bonsoir", "slt", "cc", "ca dit quoi", "wesh")):
+        return say(random.choice(GREET))
     return None
 
 
 def help_text(examples: str) -> str:
-    return _fill(HELP_INTRO) + examples + "\n\n*" + _fill(random.choice(OUTRO)) + "*"
+    return HELP_INTRO + examples + "\n• « Amano, mets-moi en bleu marine » ou /couleur pour la couleur de ton pseudo"

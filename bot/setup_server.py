@@ -7,6 +7,8 @@ Usage : DISCORD_TOKEN=... python3 setup_server.py   (à relancer sans risque : i
 """
 import json, os, sys, time, urllib.parse, urllib.request, urllib.error
 
+import colors
+
 API = "https://discord.com/api/v10"
 DRY = "--dry-run" in sys.argv
 
@@ -161,6 +163,15 @@ def main():
         rid[name] = role(name, color)
     for name, color, *_ in AGE:
         rid[name] = role(name, color)
+
+    # ---- rôles de couleur du pseudo (8 couleurs × 4 nuances), rangés par couleur sous le rôle du bot
+    for _, _, shades in colors.COLORS:
+        for _, name, color in shades:
+            rid[name] = role(name, color)
+    moves = colors.ordered_positions(api("GET", f"/guilds/{gid}/roles"), gid, set(bot_roles), [rid[n] for n in colors.COLOR_NAMES])
+    if moves:
+        api("PATCH", f"/guilds/{gid}/roles", moves)
+        print("  rôles de couleur rangés par couleur")
 
     # ---- salons
     chans = api("GET", f"/guilds/{gid}/channels")

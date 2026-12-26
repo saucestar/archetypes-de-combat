@@ -1,7 +1,8 @@
 """Amano : le bot Discord d'Archétypes de Combat.
 
-Il répond quand un message contient « Amano » (ou le mentionne) :
-  « Amano, frame data du 5MP de Ryu sur SF6 », « Amano, c'est quoi un frame trap ? »…
+Il répond quand un message contient « Amano » (ou le mentionne), en français ou en anglais :
+  « Amano, frame data du 5MP de Ryu sur SF6 », « Amano, what is a frame trap? »…
+Couleur du pseudo : /couleur (menu privé : 8 couleurs, 4 nuances) ou « Amano, mets-moi en bleu marine ».
 Réponses tirées des données du site, avec des liens vers les fiches. Si la question est floue,
 il propose un menu de sélection que seul l'auteur de la question peut utiliser.
 Tout tourne en local, sans IA externe : il se souvient du dernier perso dont chaque membre a parlé.
@@ -19,8 +20,9 @@ import re
 import time
 
 import discord
-from discord import ui
+from discord import app_commands, ui
 
+import colors
 import knowledge
 import persona
 from knowledge import Reply
@@ -34,6 +36,7 @@ MENU_TIMEOUT = 300      # durée de vie des menus de choix
 intents = discord.Intents.default()
 intents.message_content = True   # à activer aussi dans le portail : Bot → Message Content Intent
 bot = discord.Client(intents=intents, allowed_mentions=discord.AllowedMentions.none())
+tree = app_commands.CommandTree(bot)
 _last: dict[int, float] = {}
 _ctx: dict[tuple[int, int], knowledge.Ctx] = {}   # (salon, membre) -> dernier perso cité
 
@@ -120,8 +123,93 @@ def respond(question: str, key: tuple[int, int] | None = None) -> Reply:
     return persona.decorate(r)
 
 
+# ------------------------------------------------------------------ couleurs du pseudo
+async def ensure_color_roles(guild: discord.Guild) -> dict[str, discord.Role]:
+    """Crée les rôles de couleur qui manquent et les range par couleur sous le rôle du bot."""
+    have = {r.name: r for r in guild.roles}
+    for _, _, shades in colors.COLORS:
+        for _, name, color in shades:
+            if name not in have:
+                have[name] = await guild.create_role(name=name, colour=discord.Colour(color), reason="Rôles de couleur (Amano)")
+    roles = [{"id": str(r.id), "position": r.position} for r in guild.roles]
+    me = guild.me
+    moves = colors.ordered_positions(roles, str(guild.id), {str(r.id) for r in me.roles}, [str(have[n].id) for n in colors.COLOR_NAMES])
+    if moves:
+        await guild.edit_role_positions({guild.get_role(int(m["id"])): m["position"] for m in moves if guild.get_role(int(m["id"]))})
+    return {n: have[n] for n in colors.COLOR_NAMES}
+
+
+async def set_color(member: discord.Member, f: int | None, s: int | None) -> str:
+    try:
+        roles = await ensure_color_roles(member.guild)
+        target = roles[colors.COLORS[f][2][s][1]] if f is not None and s is not None else None
+        old = [r for r in member.roles if r.name in roles and r != target]
+        if old:
+            await member.remove_roles(*old, reason="Couleur du pseudo")
+        if not target:
+            return "C'est fait, t'as plus de couleur."
+        await member.add_roles(target, reason="Couleur du pseudo")
+    except discord.Forbidden:
+        return "Je peux pas toucher aux rôles : il me faut « Gérer les rôles » et mon rôle au-dessus des couleurs (Paramètres du serveur → Rôles)."
+    return random.choice([f"C'est fait, t'es en **{target.name}** maintenant.", f"Hop, **{target.name}**. Ça te va bien.", f"**{target.name}**, validé."])
+
+
+async def color_text(member: discord.Member, req) -> str:
+    if req == "off":
+        return await set_color(member, None, None)
+    if req == "menu":
+        return "Tape /couleur pour choisir : 8 couleurs, 4 nuances chacune."
+    f, s = req
+    if s is None:
+        return f"Quelle nuance de {colors.COLORS[f][0].lower()} ? " + ", ".join(x[0].lower() for x in colors.COLORS[f][2]) + ". Redis-moi, ou tape /couleur."
+    return await set_color(member, f, s)
+
+
+class ColorView(ui.View):
+    """Menu privé de /couleur : une couleur, puis l'une de ses 4 nuances."""
+
+    def __init__(self, family: int | None = None):
+        super().__init__(timeout=MENU_TIMEOUT)
+        if family is None:
+            sel = ui.Select(placeholder="Choisis une couleur", options=[
+                discord.SelectOption(label=fam, value=str(i), emoji=emoji, description=", ".join(x[0] for x in sh)) for i, (fam, emoji, sh) in enumerate(colors.COLORS)])
+            sel.callback = lambda it: self.pick_family(it, int(sel.values[0]))
+            self.add_item(sel)
+        else:
+            for s, (label, _, _) in enumerate(colors.COLORS[family][2]):
+                b = ui.Button(style=discord.ButtonStyle.secondary, label=label, row=0)
+                b.callback = (lambda s_: lambda it: self.pick_shade(it, family, s_))(s)
+                self.add_item(b)
+            back = ui.Button(style=discord.ButtonStyle.secondary, label="← Autres couleurs", row=1)
+            back.callback = lambda it: it.response.edit_message(content="Choisis une couleur, puis sa nuance :", view=ColorView())
+            self.add_item(back)
+        off = ui.Button(style=discord.ButtonStyle.danger, label="Retirer ma couleur", row=1)
+        off.callback = lambda it: self.pick_shade(it, None, None)
+        self.add_item(off)
+
+    async def pick_family(self, it: discord.Interaction, f: int):
+        fam, emoji, _ = colors.COLORS[f]
+        await it.response.edit_message(content=f"{emoji} **{fam}** : choisis ta nuance.", view=ColorView(f))
+
+    async def pick_shade(self, it: discord.Interaction, f, s):
+        await it.response.defer()
+        await it.edit_original_response(content=await set_color(it.user, f, s), view=None)
+
+
+@tree.command(name="couleur", description="Choisis la couleur de ton pseudo (8 couleurs, 4 nuances chacune)")
+@app_commands.guild_only()
+async def couleur(interaction: discord.Interaction):
+    await interaction.response.send_message("Choisis une couleur, puis sa nuance :", view=ColorView(), ephemeral=True)
+
+
 @bot.event
 async def on_ready():
+    for g in bot.guilds:                       # commande par serveur : visible tout de suite
+        tree.copy_global_to(guild=g)
+        try:
+            await tree.sync(guild=g)
+        except discord.HTTPException as e:
+            log.warning("/couleur non installée sur %s : %s", g.name, e)
     log.info("Connecté en tant que %s sur %d serveur(s). Site : %s", bot.user, len(bot.guilds), SITE_URL)
 
 
@@ -141,6 +229,10 @@ async def on_message(message: discord.Message):
     if bot.user:
         question = question.replace(f"<@{bot.user.id}>", " ").replace(f"<@!{bot.user.id}>", " ")
     question = question.strip(" ,:;!?.-\n")
+    req = colors.color_request(question) if isinstance(message.author, discord.Member) else None
+    if req:
+        await message.reply(await color_text(message.author, req), mention_author=False)
+        return
     async with message.channel.typing():
         r = respond(question, (message.channel.id, message.author.id)) if question else help_reply()
     view = Menu(r, message.author.id)

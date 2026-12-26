@@ -1,7 +1,8 @@
 /* Amano — bot Discord d'Archétypes de Combat, version Cloudflare Workers (gratuit, sans serveur).
  *
- * Commande : /amano question:<ta question>. Réponses tirées des données du site, avec la voix d'Amano
- * (idol des jeux de combat), liens vers les fiches et menus de choix réservés à l'auteur de la question.
+ * Commandes : /amano question:<ta question> (français ou anglais) et /couleur (couleur du pseudo).
+ * Réponses tirées des données du site, avec la voix d'Amano (19 ans, française, un peu d'humour),
+ * liens vers les fiches et menus de choix réservés à l'auteur de la question.
  *
  * Variables du Worker (Settings → Variables and Secrets) :
  *   DISCORD_PUBLIC_KEY   clé publique de l'application Discord (General Information → Public Key)
@@ -108,13 +109,75 @@ const NICK = {
   deviljin: ["dvj", "devil jin"], armorking: ["ak", "armor king"], kunimitsu: ["kuni"], dragunov: ["drag"],
   fahkumram: ["fahk"], miaryzo: ["mary", "miary zo"], rogerjr: ["roger"], ganondorf: ["ganon"],
   miiswordfighter: ["epeiste mii", "mii epeiste"], miibrawler: ["bagarreur mii", "mii bagarreur"], miigunner: ["tireur mii", "mii tireur"],
+  // noms français officiels (Smash)
+  villager: ["villageois", "villageoise"], isabelle: ["marie"], wiifittrainer: ["entraineuse wii fit", "entraineur wii fit", "wii fit"],
+  duckhunt: ["duo duck hunt", "duck hunt"], toonlink: ["link cartoon", "toon link", "tink"], darkpit: ["pit malefique", "dark pit"],
+  darksamus: ["samus sombre", "dark samus"], ptsquirtle: ["carapuce"], ptivysaur: ["herbizarre"], ptcharizard: ["pt", "dresseur pokemon", "dresseur de pokemon", "pokemon trainer", "dracaufeu"],
+  greninja: ["amphinobi"], incineroar: ["felinferno"], piranhaplant: ["plante piranha"], kingkrool: ["k rool", "krool", "roi k rool"],
+  rob: ["robot"], bowserjr: ["bowser jr", "bowser junior"], hero: ["heros"], metaknight: ["meta knight", "metaknight"], robin: ["daraen"],
+  diddykong: ["diddy"], littlemac: ["little mac"], pyra: ["homura"], mythra: ["hikari"], megaman: ["mega man"], minmin: ["min min"],
 };
+// français parlé et écrit vite (SMS) : remplacé avant l'analyse de la question
+const SMS = {
+  koi: "quoi", kwa: "quoi", kel: "quel", kele: "quelle", kelle: "quelle", kels: "quels", ke: "que", kom: "comment", komen: "comment", koment: "comment",
+  cmt: "comment", cmnt: "comment", coment: "comment", commant: "comment", pk: "pourquoi", pq: "pourquoi", prk: "pourquoi", pkoi: "pourquoi", pourkoi: "pourquoi",
+  jsp: "je sais pas", jsais: "je sais", chui: "je suis", chuis: "je suis", jsui: "je suis", jsuis: "je suis", jveux: "je veux", jvx: "je veux", jpeux: "je peux",
+  jcomprend: "je comprends", jcomprends: "je comprends", jarrive: "j arrive", bcp: "beaucoup", mtn: "maintenant", ds: "dans", tt: "tout", pr: "pour", pa: "pas",
+  ya: "il y a", cest: "c est", ckoi: "c est quoi", cquoi: "c est quoi", kesk: "qu est ce", keske: "qu est ce que", kesske: "qu est ce que", quesque: "qu est ce que",
+  perssos: "persos", persso: "perso", persos: "persos", fd: "frame data", tl: "tier list", tierliste: "tier list", tierlist: "tier list", combau: "combo",
+  balayette: "sweep", balayage: "sweep", deb: "debutant", noobs: "noob",
+  tkt: "", tqt: "", jpp: "", mdr: "", ptdr: "", lol: "", xd: "", wsh: "", wesh: "", frr: "", frero: "", frerot: "", bro: "", quoicoubeh: "", stp: "stp",
+};
+const STRENGTH = { faible: "l", leger: "l", legere: "l", petit: "l", petite: "l", moyen: "m", moyenne: "m", fort: "h", forte: "h", lourd: "h", lourde: "h", gros: "h" };
+const POSTURE = { debout: "5", accroupi: "2", accroupie: "2", baisse: "2", baissee: "2", bas: "2", saute: "j", sautant: "j", saut: "j", air: "j" };
+// anglais : tournures ramenées à leur équivalent français, compris par le reste du moteur (l'ordre compte)
+const EN = [
+  [/(?<![a-z0-9])(?:standing|stand|st|s) (light|medium|heavy|lp|mp|hp|lk|mk|hk)/g, "debout $1"],
+  [/(?<![a-z0-9])(?:crouching|crouch|cr) (light|medium|heavy|lp|mp|hp|lk|mk|hk)/g, "accroupi $1"],
+  [/(?<![a-z0-9])(?:jumping|jump) (light|medium|heavy|lp|mp|hp|lk|mk|hk)/g, "saut $1"],
+  [/(?<![a-z0-9])(light|medium|heavy) (punch|kick)(?![a-z0-9])/g, (_, s, b) => `${b === "punch" ? "poing" : "pied"} ${{ light: "faible", medium: "moyen", heavy: "fort" }[s]}`],
+  [/(?<![a-z0-9])(up|down|side|neutral) special(?![a-z0-9])/g, "$1 b"],
+  [/(?<![a-z0-9])(?:how (?:do (?:i|you) |to |can i )?(?:beat|fight|play against|deal with)|how to counter|counter play against)(?![a-z0-9])/g, "comment jouer contre"],
+  [/(?<![a-z0-9])(?:who should i (?:play|pick|main|start with)|which (?:character|char) should i (?:play|pick|main)|who to (?:play|pick|main)|(?:best |good |easy )?(?:characters?|chars?) for (?:beginners?|new players?|newbies?)|i m new|im new|new player|getting started|where to start|start with|beginners?|easiest characters?|easy characters?)(?![a-z0-9])/g, "quel perso pour debuter"],
+  [/(?<![a-z0-9])(?:what s|whats|what is|what are|what does|what do|what)(?![a-z0-9])/g, "c est quoi"],
+  [/(?<![a-z0-9])(?:meaning|means|mean|definition|define|stand for|stands for)(?![a-z0-9])/g, "veut dire"],
+  [/(?<![a-z0-9])(?:how (?:do (?:i|you) |to |can i |should i )?play(?: as)?|tips|tip|advice|how to get better (?:with|at)|gameplan for)(?![a-z0-9])/g, "comment jouer"],
+  [/(?<![a-z0-9])(?:best characters?|best chars?|strongest|top characters?|best in the game|ranking|rankings)(?![a-z0-9])/g, "meilleurs persos"],
+  [/(?<![a-z0-9])(?:fastest|quickest)(?: moves?| attacks?| buttons?)?(?![a-z0-9])/g, "plus rapide"],
+  [/(?<![a-z0-9])(?:tutorials?|videos?|vods?)(?![a-z0-9])/g, "tuto"],
+  [/(?<![a-z0-9])(?:who plays|best players?|pro players?|top players?|players)(?![a-z0-9])/g, "joueurs"],
+  [/(?<![a-z0-9])(?:characters? like|chars? like|similar to|similar|same as|alternatives? to)(?![a-z0-9])/g, "comme"],
+  [/(?<![a-z0-9])weight(?![a-z0-9])/g, "poids"], [/(?<![a-z0-9])(?:run speed|walk speed|speed)(?![a-z0-9])/g, "vitesse"],
+  [/(?<![a-z0-9])(?:against|versus)(?![a-z0-9])/g, "contre"], [/(?<![a-z0-9])(?:difference between|difference)(?![a-z0-9])/g, "difference entre"],
+  [/(?<![a-z0-9])(?:random character|random char|pick a character for me|pick for me)(?![a-z0-9])/g, "perso au hasard"],
+  [/(?<![a-z0-9])(?:or)(?![a-z0-9])/g, "ou"], [/(?<![a-z0-9])(?:is it|is) (?:safe|punishable|unsafe)/g, m => m.split(" ").pop()],
+];
+/** Traduit l'anglais et le français parlé (« c koi », « poing moyen accroupi », « cr mk », « what is a frame trap ») vers ce que le moteur comprend. */
+function frenchify(q) {
+  for (const [re, to] of EN) q = q.replace(re, to);
+  q = words(q).map(w => (w in SMS ? SMS[w] : w)).filter(Boolean).join(" ");
+  q = q.replace(/(?<![a-z0-9])c (quoi|koi)(?![a-z0-9])/g, "c est quoi").replace(/(?<![a-z0-9])c qui(?![a-z0-9])/g, "c est qui")
+    .replace(/(?<![a-z0-9])(?:en l air|en saut)(?![a-z0-9])/g, "saut").replace(/(?<![a-z0-9])en bas(?![a-z0-9])/g, "bas")
+    .replace(/(?<![a-z0-9])vers (?:le |la |l )?(haut|bas|avant|arriere|derriere)(?![a-z0-9])/g, "$1").replace(/(?<![a-z0-9])derriere(?![a-z0-9])/g, "arriere")
+    .replace(/(?<![a-z0-9])attaques? aeriennes?(?![a-z0-9])/g, "aerien").replace(/(?<![a-z0-9])aeriennes?(?![a-z0-9])/g, "aerien")
+    .replace(/(?<![a-z0-9])attaques? (?:en |de )?cour(?:se|ant)(?![a-z0-9])/g, "attaque course")
+    .replace(/(?<![a-z0-9])(?:coup|attaque)s? speciale?s?(?![a-z0-9])/g, "special").replace(/(?<![a-z0-9])speciale(?![a-z0-9])/g, "special");
+  // boutons de Street Fighter dits en français : « poing moyen accroupi » → 2mp, « mp accroupi » → 2mp
+  const S = Object.keys(STRENGTH).join("|"), P = Object.keys(POSTURE).join("|");
+  q = q.replace(new RegExp(`(?<![a-z0-9])(?:(${P}) )?(?:coup de )?(poing|pied) (${S})(?: (${P}))?(?![a-z0-9])`, "g"),
+    (_, p1, b, s, p2) => `${POSTURE[p2 || p1] || "5"}${STRENGTH[s]}${b === "poing" ? "p" : "k"}`);
+  q = q.replace(new RegExp(`(?<![a-z0-9])([lmh][pk]) (${P})(?![a-z0-9])`, "g"), (_, m, p) => POSTURE[p] + m)
+    .replace(new RegExp(`(?<![a-z0-9])(${P}) ([lmh][pk])(?![a-z0-9])`, "g"), (_, p, m) => POSTURE[p] + m);
+  return q.replace(/(?<![a-z0-9])j([lmh][pk])(?![a-z0-9])/g, "j $1").replace(/ +/g, " ").trim();
+}
 const STOP = new Set(norm(`amano trouve trouver donne donner montre montrer moi la le les de des du un une sur dans pour avec et ou
 quel quelle quels quelles est c ce cet cette qui que quoi comment frame data framedata stp svp sil te plait please the of in
 perso personnage character fiche infos info jeu sur contre vs il elle a au aux en se son sa ses mon ma mes ton ta tes
 jouer joue joues joueur joueurs perdu sais pas quoi meilleur meilleurs persos main mains guide combo combos tier list liste
 conseil conseils aide aider bon bonne fort forte nul nulle debut debutant commencer comment pourquoi quand jsuis suis veux
-faut faire mieux plus moins rapide rapides coup coups par pour sans chez ici la-bas`).split(" "));
+faut faire mieux plus moins rapide rapides coup coups par pour sans chez ici la-bas
+what whats is are the a an of for on in to how do does i me my you your with and or which who best character characters char
+should play pick can it its his her about tell show give please data move moves attack attacks good bad game list`).split(" "));
 const SMASH_MOVES = {
   ftilt: ["f tilt", "forward tilt", "tilt avant"], utilt: ["up tilt", "u tilt", "tilt haut"],
   dtilt: ["down tilt", "d tilt", "tilt bas"], fsmash: ["forward smash", "f smash", "smash avant"],
@@ -126,25 +189,25 @@ const SMASH_MOVES = {
   upb: ["up b", "special haut", "b haut", "recovery"], downb: ["down b", "special bas", "b bas"],
 };
 const INTENTS = {
-  frame: ["frame", "framedata", "startup", "on block", "onblock", "on hit", "frames", "active", "recovery", "degats", "hitbox", "donnees"],
+  frame: ["frame", "framedata", "startup", "on block", "on hit", "damage", "frame advantage", "demarrage", "sur garde", "en garde", "a la garde", "combien de frames", "startup", "on block", "onblock", "on hit", "frames", "active", "recovery", "degats", "hitbox", "donnees"],
   fast: ["plus rapide", "plus rapides", "fastest", "le plus vite", "coup rapide"],
   safe: ["safe", "punissable", "punishable", "unsafe", "punir", "punish", "risque", "safe en garde", "safe on block"],
-  tier: ["tier", "tierlist", "tier list", "classement", "rang", "meilleur perso", "meilleurs persos", "top tier", "broken", "le plus fort", "les plus forts", "fort", "nul", "meilleur", "meilleurs", "meilleure", "meilleures"],
+  tier: ["tier", "tierlist", "tier list", "classement", "rang", "meilleur perso", "meilleurs persos", "top tier", "broken", "le plus fort", "les plus forts", "fort", "nul", "meilleur", "meilleurs", "meilleure", "meilleures", "op", "pete", "petes", "cheate", "cheat", "abuse", "trop fort"],
   guide: ["guide", "comment jouer", "gameplan", "conseil", "conseils", "apprendre", "strategie", "jouer"],
-  combo: ["combo", "combos", "bnb", "bread and butter", "enchainement", "enchainements"],
+  combo: ["combo", "combos", "combo routes", "bnbs", "bnb", "bread and butter", "enchainement", "enchainements"],
   video: ["video", "videos", "tuto", "tutos", "tutoriel", "youtube", "vod", "regarder"],
   players: ["joueur", "joueurs", "pro", "pros", "top player", "top players", "qui joue", "mains"],
   stats: ["poids", "vitesse", "vitalite", "vie", "taille", "saut", "stats", "statistiques", "chute", "course", "marche", "dash"],
   similar: ["comme", "ressemble", "similaire", "similaires", "pareil", "equivalent", "si j aime", "proche de"],
   compare: ["vs", "contre", "versus", "ou", "entre", "compare", "comparer", "difference", "mieux que", "matchup", "mu"],
-  beginner: ["debuter", "debutant", "debutants", "commencer", "quel perso", "quel personnage", "quoi jouer", "qui jouer", "premier perso", "noob", "nouveau", "facile", "simple"],
-  define: ["c est quoi", "cest quoi", "definition", "definir", "veut dire", "signifie", "ca veut dire", "explique", "qu est ce", "quest ce", "kesako"],
+  beginner: ["debuter", "debutant", "debutants", "commencer", "quel perso", "quel personnage", "quoi jouer", "qui jouer", "premier perso", "noob", "nouveau", "facile", "simple", "debute", "je commence", "quel perso prendre", "qui prendre", "je joue qui", "qui main", "par qui commencer"],
+  define: ["c est quoi", "cest quoi", "definition", "definir", "veut dire", "signifie", "ca veut dire", "explique", "qu est ce", "quest ce", "kesako", "ca veut dire quoi", "c est qui"],
   random: ["au hasard", "random", "aleatoire", "au pif", "tire un perso"],
   ironman: ["iron man", "ironman", "randomizer"],
   help: ["aide", "help", "que sais tu", "tu sais faire", "commandes", "comment ca marche", "qui es tu"],
   site: ["site", "lien", "url"],
 };
-const FOLLOW = new Set(["et", "son", "sa", "ses", "lui", "elle", "il", "aussi", "pareil", "meme"]);
+const FOLLOW = new Set(["et", "son", "sa", "ses", "lui", "elle", "il", "aussi", "pareil", "meme", "his", "her", "its", "and", "also", "about"]);
 const PUN = { s: 4, g: 5, t: 10, u: 5 };
 const VS_TIPS = {
   poly: "Pas de grosse faiblesse : joue tes forces et punis ses projectiles et ses anti-airs ratés.",
@@ -532,7 +595,7 @@ function fallback(B, q, games) {
 
 /** Point d'entrée du moteur. load(id) renvoie les données d'un perso (frame data + guide). */
 async function answer(B, load, question, ctx = null, now = 0) {
-  const q = norm(question);
+  const q = frenchify(norm(question));
   if (!q) return helpReply();
   const it = intents(q), games = findGames(q);
   if (it.has("help") && words(q).length <= 5) return helpReply();
@@ -588,33 +651,46 @@ async function answer(B, load, question, ctx = null, now = 0) {
 }
 
 // ======================================================================= personnalité (port de bot/persona.py)
-const KAO = ["(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧", "(๑˃ᴗ˂)ﻭ", "(っ˘ω˘ς )", "٩(◕‿◕)۶", "(≧◡≦)", "☆(ゝω・)v", "(｡•̀ᴗ-)✧", "ヽ(>∀<☆)ノ", "(*^▽^*)", "✧٩(ˊᗜˋ*)و✧"];
-const SHY = ["(〃▽〃)", "(⁄ ⁄>⁄ ▽ ⁄<⁄ ⁄)", "(*/ω＼*)", "(〃ω〃)"];
-const SPARK = ["✨", "💖", "🌟", "🎀", "⭐", "💫"];
+// Amano : 19 ans, française, joue aux jeux de combat depuis le collège. Elle parle normalement, tutoie, va droit au but ;
+// les références TikTok et l'argot ne sortent que de temps en temps, quand ça tombe bien (OUTRO_CHANCE), jamais à chaque phrase.
+const OUTRO_CHANCE = 0.3;
 const INTRO = {
-  frame: ["Frame data toute fraîche, rien que pour toi~ {k}", "Et voilà les chiffres, servis avec le sourire ! {k}", "Amano a sorti son carnet de frames ! {k}", "Tadaa~ ! Le coup est décortiqué {k}"],
-  char: ["Ooh, {name} ! Excellent choix~ {k}", "{name} ? Amano adore ce perso ! {k}", "Voici la fiche de {name}, toute pimpante~ {k}", "Présentation spéciale : {name} ! {k}"],
-  compare: ["Un duel au sommet ! Que le meilleur gagne~ {k}", "Face-à-face ! Amano a préparé le comparatif {k}"],
-  lex: ["Petite leçon d'Amano-sensei ! {k}", "Retiens bien celui-là, c'est important~ {k}", "Vocabulaire de la FGC, en avant ! {k}"],
-  arch: ["Parlons style de jeu ! {k}", "Chaque archétype a son charme~ {k}"],
-  tier: ["Le classement officiel ! Mais ton perso préféré reste le meilleur dans ton cœur~ {k}", "Voici la tier list ! Ne la prends pas trop au sérieux, hein ? {k}"],
-  beginner: ["Bienvenue dans la FGC ! Amano va t'accompagner pas à pas~ {k}", "Un nouveau challenger ! Amano est trop contente {k}"],
-  choices: ["Hmm… Amano hésite un peu {s}", "Oups, Amano n'est pas sûre d'avoir compris {s}", "Aide Amano à viser juste~ {s}"],
-  ambig: ["Oh, il y en a plusieurs ! Tu parles duquel ? {k}", "Plusieurs persos portent ce nom~ Lequel veux-tu ? {k}"],
-  random: ["La roulette d'Amano a parlé ! {k}"],
-  other: ["Et voilà~ {k}", "Amano est là pour toi ! {k}"],
+  frame: ["Voilà ce que ça donne :", "Les chiffres :", "Tiens :", ""],
+  char: ["{name}, bon choix.", "Ok, {name}.", "Alors, {name} :", ""],
+  compare: ["Ok, je te pose les deux côte à côte.", "Le face-à-face :"],
+  lex: ["", "Alors :", "Facile, celle-là."],
+  arch: ["", "Le style de jeu en bref :"],
+  tier: ["Le classement actuel :", ""],
+  beginner: ["Bienvenue dans la FGC !", "Bonne question, et la réponse est plus simple qu'on croit."],
+  choices: ["J'ai pas tout capté, tu parles de quoi ?", "Hmm, j'hésite entre plusieurs trucs.", "Pas sûre d'avoir compris. C'est l'un de ceux-là ?"],
+  ambig: ["Y'en a plusieurs avec ce nom. Lequel ?", "Plusieurs jeux ont ce perso, tu parles duquel ?"],
+  random: [""],
+  color: [""],
+  other: [""],
 };
-const OUTRO = ["Ganbatte en training mode ! {e}", "Tu vas tout casser, Amano y croit ! {e}", "On se retrouve en ranked~ {e}", "Pense à t'hydrater entre deux sets ! {e}",
-  "Fighting ! {e}", "Un set à la fois, et tu vas progresser ! {e}", "Amano te soutient depuis les gradins ! {e}"];
-const GREET = ["Konnichiwa~ ! Ici Amano, ton idol des jeux de combat {k} Pose-moi une question : frame data, persos, combos, lexique…",
-  "Coucou ! Amano est en pleine forme aujourd'hui {k} Qu'est-ce que je peux faire pour toi ?", "Yahoo~ ! Amano à ton service {k} Demande-moi n'importe quel perso ou coup !"];
-const THANKS = ["De rien~ ! Amano est toujours là pour toi {k}", "Avec plaisir ! Reviens quand tu veux {k}", "Hehe, merci à toi ! {k}"];
-const COMPLI = ["Kyaa~ ! Tu vas faire rougir Amano {s}", "Ehehe… merci, Amano est toute gênée {s}", "M-merci ! Amano va donner le meilleur d'elle-même {s}"];
-const WHO = "Je suis **Amano**, l'idol officielle d'Archétypes de Combat {k} Mon rêve ? Que tout le monde progresse en jeu de combat ! Je connais la frame data, les combos, les tier lists et le lexique de Melee, Ultimate, SF6, Strive et Tekken 8.";
-const LOVE = ["Amano aime tous les persos du roster ! Mais chut… elle a un faible pour les shotos {k}", "Le meilleur perso, c'est celui qui te rend heureux en jeu {k}"];
-const LOCKED = ["Ce menu est réservé à la personne qui a posé la question~ Tape /amano avec ta propre question, et je m'occupe de toi aussi ! {k}",
-  "Hé hé, pas touche~ Ce menu appartient à quelqu'un d'autre ! Pose-moi ta question avec /amano et j'en fais un rien que pour toi {k}"];
-const fill = (t, kw = {}) => t.replace("{k}", pickRand(KAO)).replace("{s}", pickRand(SHY)).replace("{e}", pickRand(SPARK)).replace("{name}", kw.name || "");
+// lignes de fin rares, choisies selon le contexte : c'est là que sortent les références
+const OUTRO = {
+  frame: ["Si c'est négatif en garde et que tu le spam, c'est un skill issue, pas un problème de perso.", "Lab ça 10 minutes et c'est validé.",
+    "Retiens-le, ça fait +1000 aura quand tu punis au bon moment."],
+  punish: ["Bref, celui-là, en garde, t'es cuit.", "Le spammer en garde ? On est pas là pour souffrir."],
+  char: ["Le training mode t'attend, bon courage.", "Main ça et ton rang va prendre cher. Dans le bon sens.", "Il a cuisiné, ce perso."],
+  compare: ["Spoiler : le gagnant c'est celui qui joue le mieux.", "La tier list, c'est pas une excuse. Enfin, un peu quand même."],
+  lex: ["Maintenant tu peux le placer en soirée. Ou pas.", "Voilà, t'as appris un mot, on applaudit."],
+  tier: ["Ton perso est en bas ? Skill issue, pas tier issue.", "À prendre avec des pincettes, hein. Les joueurs comptent plus que la liste."],
+  beginner: ["Et surtout, prends celui qui te donne envie. Le reste, ça vient.", "Tu vas te faire défoncer au début, c'est normal. Tout le monde est passé par là."],
+  arch: ["Chaque style a ses victimes. Choisis ton camp."],
+  random: ["Le hasard a parlé, on discute pas.", "Pas de remboursement."],
+  other: [],
+};
+const GREET = ["Salut ! Dis-moi ce que tu cherches : un perso, un coup, une tier list…", "Coucou, ça dit quoi ? Pose ta question.", "Yo. Je t'écoute."];
+const THANKS = ["Avec plaisir !", "De rien, reviens quand tu veux.", "Pas de souci 🫡"];
+const COMPLI = ["Arrête, tu vas me faire rougir. Bon, t'avais une question ?", "Merci, je prends. +100 aura pour toi.", "C'est gentil. Je le note quelque part."];
+const WHO = "Moi c'est **Amano**, 19 ans, je traîne sur Archétypes de Combat. Je connais la frame data, les combos, les tier lists et le lexique de Melee, Ultimate, SF6, Strive et Tekken 8. Oui, j'ai peut-être un peu trop de temps libre.";
+const LOVE = ["Team shotos, je l'assume. Ryu c'est la base.", "Mon cœur dit Ryu, ma tier list dit autre chose. On fait avec."];
+const INSULT = ["Ratio. Bon, plus sérieusement, dis-moi ce qui va pas.", "Ok. Tu veux une réponse ou juste un câlin ?"];
+const QUOI = "Quoicoubeh. Pardon, j'ai pas pu m'en empêcher. Tu voulais savoir quoi ?";
+const LOCKED = ["Ce menu, c'est pas le tien 👀 Tape /amano avec ta question et je t'en fais un.", "Pas touche, c'est le menu de quelqu'un d'autre. Pose ta question avec /amano."];
+const fill = (t, kw = {}) => t.replace("{name}", kw.name || "");
 
 function kindOf(r) {
   const t = r.title || "";
@@ -630,30 +706,36 @@ function kindOf(r) {
   if (r.color === 0xB07CFF) return "arch";
   return "other";
 }
-function decorate(r) {
+function outroFor(kind, r, rand = Math.random) {
+  if (rand() >= OUTRO_CHANCE) return "";
+  const pool = kind === "frame" && /\*\*punissable\*\*/.test(r.text) ? OUTRO.punish : (OUTRO[kind] || []);
+  return pool.length ? "\n\n*" + pickRand(pool) + "*" : "";
+}
+function decorate(r, rand = Math.random) {
   const kind = kindOf(r);
   const intro = fill(pickRand(INTRO[kind] || INTRO.other), { name: r.title ? r.title.split(" · ")[0] : "ce perso" });
-  let body = r.text.replace(/^(Je ne suis pas sûr d'avoir compris\. |Ce nom existe dans plusieurs jeux\. |Plusieurs coups correspondent[^.]*\. )/, "")
-    .replace("Tu cherches l'un de ces sujets ?", "Tu cherches l'un de ces sujets ? Choisis dans le menu juste en dessous~");
-  const outro = (kind === "choices" || kind === "ambig") ? "" : "\n\n*" + fill(pickRand(OUTRO)) + "*";
+  const body = r.text.replace(/^(Je ne suis pas sûr d'avoir compris\. |Ce nom existe dans plusieurs jeux\. |Plusieurs coups correspondent[^.]*\. )/, "")
+    .replace("Tu cherches l'un de ces sujets ?", "Choisis dans le menu juste en dessous.");
+  const outro = (kind === "choices" || kind === "ambig") ? "" : outroFor(kind, r, rand);
   r.text = `${intro}\n${body}`.trim() + outro;
-  if (r.choicesPrompt) r.choicesPrompt += " ✧";
   return r;
 }
 function smalltalk(question) {
-  const q = norm(question), n = words(q).length;
+  const q = frenchify(norm(question)), n = words(q).length;
   const any = list => list.some(w => hasPhrase(q, w));
   if (!q) return null;
-  if (n <= 6 && any(["merci", "thanks", "thx", "arigato", "arigatou", "trop bien", "parfait", "genial"])) return reply({ text: fill(pickRand(THANKS)), color: 0xFF6FCF });
-  if (n <= 8 && any(["mignonne", "belle", "jolie", "adorable", "kawaii", "je t aime", "t es la meilleure", "tu es la meilleure", "trop forte", "best bot"])) return reply({ text: fill(pickRand(COMPLI)), color: 0xFF6FCF });
-  if (any(["qui es tu", "t es qui", "tu es qui", "presente toi", "c est qui amano"])) return reply({ title: "Amano ✧ idol des jeux de combat", text: fill(WHO), color: 0xFF6FCF, links: [["Le site", "#accueil"]] });
-  if (any(["ton perso prefere", "ton main", "tu mains qui", "tu joues qui", "ton perso favori"])) return reply({ text: fill(pickRand(LOVE)), color: 0xFF6FCF });
-  if (n <= 4 && any(["salut", "bonjour", "coucou", "hello", "yo", "hey", "konnichiwa", "bonsoir", "wesh", "cc"])) return reply({ text: fill(pickRand(GREET)), color: 0xFF6FCF });
+  if (q === "quoi" || q === "hein quoi" || q === "c est quoi") return reply({ text: QUOI, color: 0xFF6FCF });
+  if (n <= 6 && any(["merci", "thanks", "thank you", "thx", "ty", "trop bien", "parfait", "genial", "nickel"])) return reply({ text: pickRand(THANKS), color: 0xFF6FCF });
+  if (n <= 6 && any(["t es nulle", "tu es nulle", "t es nul", "t es bete", "useless", "you suck", "sers a rien", "tu sers a rien"])) return reply({ text: pickRand(INSULT), color: 0xFF6FCF });
+  if (n <= 8 && any(["mignonne", "belle", "jolie", "adorable", "je t aime", "t es la meilleure", "tu es la meilleure", "trop forte", "best bot", "you re the best", "love you", "cute"])) return reply({ text: pickRand(COMPLI), color: 0xFF6FCF });
+  if (any(["qui es tu", "t es qui", "tu es qui", "presente toi", "c est qui amano", "c est quoi amano", "who are you", "who r u"])) return reply({ title: "Amano", text: WHO, color: 0xFF6FCF, links: [["Le site", "#accueil"]] });
+  if (any(["ton perso prefere", "ton main", "tu mains qui", "tu joues qui", "ton perso favori", "your main", "who do you main"])) return reply({ text: pickRand(LOVE), color: 0xFF6FCF });
+  if (n <= 4 && any(["salut", "bonjour", "coucou", "hello", "yo", "hey", "hi", "bonsoir", "slt", "cc", "ca dit quoi", "wesh"])) return reply({ text: pickRand(GREET), color: 0xFF6FCF });
   return null;
 }
 function helpVoice(r) {
-  r.text = fill("Konnichiwa~ ! Ici **Amano**, ton idol des jeux de combat {k}\nTape **/amano** suivi de ta question, et je réponds en chantant ! Par exemple :\n") +
-    r.text.split("Exemples :\n").pop() + "\n\n*" + fill(pickRand(OUTRO)) + "*";
+  r.text = "Salut, moi c'est **Amano**. Tape **/amano** suivi de ta question (en français ou en anglais), ou écris juste « Amano » dans un message. Par exemple :\n" +
+    r.text.split("Exemples :\n").pop() + "\n• /couleur pour changer la couleur de ton pseudo";
   r.color = 0xFF6FCF;
   return r;
 }
@@ -671,7 +753,7 @@ async function respond(B, load, question, ctx = null, now = 0) {
 const site = (env, p) => /^https?:/.test(p) ? p : (env.SITE_URL || DEFAULT_SITE) + p;
 
 function toMessage(env, r, userId, userName) {
-  const embed = { color: r.color, footer: { text: `Amano ✧ Archétypes de Combat · pour ${userName}`.slice(0, 200) } };
+  const embed = { color: r.color, footer: { text: `Amano · Archétypes de Combat · pour ${userName}`.slice(0, 200) } };
   if (r.title) embed.title = r.title.slice(0, 256);
   if (r.text) embed.description = r.text.slice(0, 4000);
   if (r.title && r.links.length) embed.url = site(env, r.links[0][1]);
@@ -707,7 +789,7 @@ async function verify(req, body, publicKey) {
   try { return await crypto.subtle.verify(algo, key, hex(sig), new TextEncoder().encode(ts + body)); } catch { return false; }
 }
 async function diagnose(env) {
-  const k = cleanKey(env.DISCORD_PUBLIC_KEY), lines = ["Amano est en ligne ✧ (point d'accès des interactions Discord)", "", "Diagnostic :"];
+  const k = cleanKey(env.DISCORD_PUBLIC_KEY), lines = ["Amano est en ligne (point d'accès des interactions Discord)", "", "Diagnostic :"];
   lines.push(k ? (/^[0-9a-f]{64}$/i.test(k) ? "✅ DISCORD_PUBLIC_KEY présente (64 caractères)" : `❌ DISCORD_PUBLIC_KEY invalide : ${k.length} caractères au lieu de 64, ou caractères en trop`) : "❌ DISCORD_PUBLIC_KEY absente : ajoute-la dans Paramètres → Variables et secrets, puis Déployer");
   if (/^[0-9a-f]{64}$/i.test(k)) lines.push((await importKey(k))[0] ? "✅ la clé est lisible, la vérification des signatures fonctionne" : "❌ la clé ne peut pas être lue par ce Worker");
   lines.push(env.DISCORD_APP_ID ? "✅ DISCORD_APP_ID présent" : "❌ DISCORD_APP_ID absent");
@@ -747,6 +829,11 @@ async function work(env, i, question) {
   const base = env.DATA_URL || (env.SITE_URL || DEFAULT_SITE) + "worker/data/";
   const key = `ctx:${i.channel_id || "dm"}:${user.id}`;
   const now = Date.now() / 1000;
+  const col = i.guild_id && i.type === 2 ? colorRequest(question) : null;
+  if (col) {
+    await editOriginal(env, i.token, { content: await colorText(env, i.guild_id, user.id, i.member?.roles, col), allowed_mentions: { parse: [] } });
+    return;
+  }
   try {
     const B = await loadCore(base);
     const load = id => loadChar(base, id);
@@ -757,14 +844,155 @@ async function work(env, i, question) {
     await editOriginal(env, i.token, toMessage(env, r, user.id, user.global_name || user.username || "toi"));
   } catch (e) {
     console.error("Erreur pendant la réponse :", e.stack || e);
-    await editOriginal(env, i.token, { content: "Oups… Amano a trébuché sur scène (｡•́︿•̀｡) Réessaie dans un instant !\n`" + String(e.message || e).slice(0, 180) + "`" });
+    await editOriginal(env, i.token, { content: "Oups, j'ai buggé. Réessaie dans deux secondes.\n`" + String(e.message || e).slice(0, 180) + "`" });
   }
+}
+
+// ======================================================================= rôles de couleur (/couleur)
+// 8 couleurs × 4 nuances (la plus profonde, foncé, clair, pastel), rangées par couleur dans la liste des rôles,
+// juste sous le rôle d'Amano pour que la couleur s'affiche au-dessus de celles des autres rôles.
+const COLORS = [
+  ["Rouge", "🔴", [["Bordeaux", "Rouge bordeaux", 0x800020], ["Foncé", "Rouge foncé", 0xB3261E], ["Clair", "Rouge clair", 0xFF5A5A], ["Pastel", "Rouge pastel", 0xFFB3B3]]],
+  ["Orange", "🟠", [["Brûlé", "Orange brûlé", 0xA6430F], ["Foncé", "Orange foncé", 0xE0600F], ["Clair", "Orange clair", 0xFFA552], ["Pastel", "Orange pastel", 0xFFD3AD]]],
+  ["Jaune", "🟡", [["Moutarde", "Jaune moutarde", 0xB8920F], ["Foncé", "Jaune foncé", 0xE8B000], ["Clair", "Jaune clair", 0xFFE15C], ["Pastel", "Jaune pastel", 0xFFF2B3]]],
+  ["Vert", "🟢", [["Sapin", "Vert sapin", 0x14532D], ["Foncé", "Vert foncé", 0x2E8B3E], ["Clair", "Vert clair", 0x6EE07F], ["Pastel", "Vert pastel", 0xC2F2C9]]],
+  ["Bleu", "🔵", [["Marine", "Bleu marine", 0x1B2A80], ["Foncé", "Bleu foncé", 0x1F63C4], ["Clair", "Bleu clair", 0x5CC4FF], ["Pastel", "Bleu pastel", 0xB8E2FF]]],
+  ["Violet", "🟣", [["Aubergine", "Violet aubergine", 0x4B1670], ["Foncé", "Violet foncé", 0x7D2DB0], ["Clair", "Violet clair", 0xB58CFF], ["Pastel", "Violet pastel", 0xE2D2FF]]],
+  ["Rose", "🌸", [["Framboise", "Rose framboise", 0xB0124F], ["Foncé", "Rose foncé", 0xE0287A], ["Clair", "Rose clair", 0xFF85BC], ["Pastel", "Rose pastel", 0xFFCFE3]]],
+  ["Noir et blanc", "⚪", [["Noir", "Noir", 0x161616], ["Gris foncé", "Gris foncé", 0x5A5A5A], ["Gris clair", "Gris clair", 0xB4B4B4], ["Blanc", "Blanc", 0xF5F5F5]]],
+];
+const COLOR_NAMES = COLORS.flatMap(([, , sh]) => sh.map(x => x[1]));
+const FAMILY_WORDS = { rouge: 0, red: 0, orange: 1, jaune: 2, yellow: 2, vert: 3, verte: 3, green: 3, bleu: 4, bleue: 4, blue: 4, violet: 5, violette: 5, mauve: 5, purple: 5,
+  rose: 6, pink: 6, noir: 7, black: 7, gris: 7, grey: 7, gray: 7, blanc: 7, white: 7 };
+const SHADE_WORDS = { fonce: 1, foncee: 1, dark: 1, clair: 2, claire: 2, light: 2, pastel: 3, pale: 3 };
+
+/** Couleur demandée dans une phrase (« Amano, mets-moi en bleu marine », « give me light green ») : {f, s}, "menu", "off" ou null. */
+function colorRequest(question) {
+  const q = norm(question);
+  const asked = /(?<![a-z0-9])(couleurs?|colou?rs?|pseudo)(?![a-z0-9])/.test(q) || /(?<![a-z0-9])(mets moi|met moi|donne moi|passe moi|je veux|je voudrais|give me|make me|set me)(?![a-z0-9])/.test(q);
+  if (!asked) return null;
+  if (/(?<![a-z0-9])(enleve|retire|supprime|remove|enlever|retirer|plus de)(?![a-z0-9])/.test(q) && /(?<![a-z0-9])(couleurs?|colou?rs?)(?![a-z0-9])/.test(q)) return "off";
+  for (const [f, [, , shades]] of COLORS.entries())
+    for (const [s, [label, name]] of shades.entries())
+      if (hasPhrase(q, norm(name)) || (s === 0 && hasPhrase(q, norm(label)))) return { f, s };
+  const w = words(q), fam = w.map(x => FAMILY_WORDS[x]).find(x => x !== undefined);
+  if (fam !== undefined) {
+    if (fam === 7) {                               // noir / gris / blanc
+      if (w.includes("noir") || w.includes("black")) return { f: 7, s: 0 };
+      if (w.includes("blanc") || w.includes("white")) return { f: 7, s: 3 };
+      return { f: 7, s: w.some(x => SHADE_WORDS[x] === 2) ? 2 : 1 };
+    }
+    const sh = w.map(x => SHADE_WORDS[x]).find(x => x !== undefined);
+    return sh === undefined ? { f: fam, s: null } : { f: fam, s: sh };
+  }
+  return /(?<![a-z0-9])(couleurs?|colou?rs?)(?![a-z0-9])/.test(q) ? "menu" : null;
+}
+
+async function discord(env, path, method = "GET", body, reason = "Rôles de couleur (Amano)") {
+  for (let tries = 0; tries < 4; tries++) {
+    const r = await fetch("https://discord.com/api/v10" + path, { method, headers: {
+      "content-type": "application/json", authorization: `Bot ${String(env.DISCORD_TOKEN || "").trim()}`, "x-audit-log-reason": encodeURIComponent(reason) },
+      body: body === undefined ? undefined : JSON.stringify(body) });
+    if (r.status === 429) { const j = await r.json().catch(() => ({})); await new Promise(ok => setTimeout(ok, (j.retry_after || 1) * 1000 + 200)); continue; }
+    return r;
+  }
+  return new Response("trop de requêtes", { status: 429 });
+}
+
+const ROLE_CACHE = new Map();                       // serveur → {ids: {nom: id}, t}
+/** Crée les rôles de couleur qui manquent et les range par couleur sous le rôle d'Amano. Renvoie {ids, created, error}. */
+async function ensureColorRoles(env, gid, force = false) {
+  const hit = ROLE_CACHE.get(gid);
+  if (!force && hit && Date.now() - hit.t < 600000 && COLOR_NAMES.every(n => hit.ids[n])) return { ids: hit.ids, created: 0 };
+  const rr = await discord(env, `/guilds/${gid}/roles`);
+  if (!rr.ok) return { error: `lecture des rôles refusée (${rr.status})` };
+  let roles = await rr.json();
+  const byName = Object.fromEntries(roles.map(r => [r.name, r]));
+  let created = 0;
+  for (const [, , shades] of COLORS) for (const [, name, color] of shades) {
+    if (byName[name]) continue;
+    const c = await discord(env, `/guilds/${gid}/roles`, "POST", { name, color, permissions: "0", hoist: false, mentionable: false });
+    if (!c.ok) return { error: c.status === 403 ? "il me manque la permission « Gérer les rôles »" : `création de « ${name} » refusée (${c.status})` };
+    byName[name] = await c.json(); created++;
+  }
+  roles = Object.values(byName);
+  // rangement : couleurs groupées juste sous le rôle le plus haut d'Amano, dans l'ordre du menu
+  const mr = await discord(env, `/guilds/${gid}/members/${env.DISCORD_APP_ID}`);
+  if (mr.ok) {
+    const mine = new Set((await mr.json()).roles || []);
+    const colorIds = COLOR_NAMES.map(n => byName[n].id), isColor = new Set(colorIds);
+    // Discord laisse plusieurs rôles à la même position : on renumérote toute la liste (rôles du bot compris, sans changer leur ordre)
+    const all = roles.filter(r => r.id !== gid && !isColor.has(r.id)).sort((a, b) => a.position - b.position || a.id.length - b.id.length || (a.id < b.id ? -1 : 1));
+    let cut = all.findIndex(r => mine.has(r.id));
+    if (cut < 0) cut = all.length;
+    const order = [...all.slice(0, cut).map(r => r.id), ...[...colorIds].reverse(), ...all.slice(cut).map(r => r.id)];
+    const current = new Map(roles.map(r => [r.id, r.position]));
+    const wanted = order.map((id, i) => ({ id, position: i + 1 }));
+    if (wanted.some(x => current.get(x.id) !== x.position)) await discord(env, `/guilds/${gid}/roles`, "PATCH", wanted);
+  }
+  const ids = Object.fromEntries(COLOR_NAMES.map(n => [n, byName[n].id]));
+  ROLE_CACHE.set(gid, { ids, t: Date.now() });
+  return { ids, created };
+}
+
+/** Donne la couleur (f, s) au membre, en retirant ses autres couleurs. s === null : retire seulement. */
+async function setColor(env, gid, userId, memberRoles, f, s) {
+  const got = await ensureColorRoles(env, gid);
+  if (got.error) return `Je peux pas toucher aux rôles : ${got.error}. Un admin doit me donner « Gérer les rôles » et placer mon rôle au-dessus des couleurs (Paramètres du serveur → Rôles).`;
+  const target = s === null ? null : got.ids[COLORS[f][2][s][1]];
+  const mine = new Set(memberRoles || []);
+  for (const id of Object.values(got.ids)) if (id !== target && mine.has(id)) await discord(env, `/guilds/${gid}/members/${userId}/roles/${id}`, "DELETE");
+  if (!target) return "C'est fait, t'as plus de couleur.";
+  const r = await discord(env, `/guilds/${gid}/members/${userId}/roles/${target}`, "PUT");
+  if (!r.ok) return r.status === 403 ? "Discord me bloque : mon rôle doit être au-dessus des rôles de couleur (Paramètres du serveur → Rôles)." : `Raté (${r.status}), réessaie.`;
+  return pickRand([`C'est fait, t'es en **${COLORS[f][2][s][1]}** maintenant.`, `Hop, **${COLORS[f][2][s][1]}**. Ça te va bien.`, `**${COLORS[f][2][s][1]}**, validé.`]);
+}
+
+/** Réponse à une demande de couleur écrite en toutes lettres (/amano ou message « Amano, … »). */
+async function colorText(env, gid, userId, roles, col) {
+  if (col === "off") return setColor(env, gid, userId, roles, 0, null);
+  if (col === "menu") return "Tape /couleur pour choisir : 8 couleurs, 4 nuances chacune.";
+  if (col.s === null) return `Quelle nuance de ${COLORS[col.f][0].toLowerCase()} ? ${COLORS[col.f][2].map(x => x[0].toLowerCase()).join(", ")}. Redis-moi, ou tape /couleur.`;
+  return setColor(env, gid, userId, roles, col.f, col.s);
+}
+
+const familyMenu = (text = "Choisis une couleur, puis sa nuance :") => ({
+  content: text, flags: 64,
+  components: [
+    { type: 1, components: [{ type: 3, custom_id: "col:fam", placeholder: "Choisis une couleur",
+      options: COLORS.map(([fam, emoji, sh], i) => ({ label: fam, value: String(i), emoji: { name: emoji }, description: sh.map(x => x[0]).join(", ") })) }] },
+    { type: 1, components: [{ type: 2, style: 4, label: "Retirer ma couleur", custom_id: "col:off" }] },
+  ],
+});
+const shadeMenu = f => ({
+  content: `${COLORS[f][1]} **${COLORS[f][0]}** : choisis ta nuance.`, flags: 64,
+  components: [
+    { type: 1, components: COLORS[f][2].map(([label], s) => ({ type: 2, style: 2, label, custom_id: `col:set:${f}:${s}` })) },
+    { type: 1, components: [{ type: 2, style: 2, label: "← Autres couleurs", custom_id: "col:back" }, { type: 2, style: 4, label: "Retirer ma couleur", custom_id: "col:off" }] },
+  ],
+});
+
+/** Clics sur les menus de /couleur. Renvoie la réponse immédiate à Discord. */
+function colorComponent(env, i, ctx) {
+  const id = i.data.custom_id, user = i.member?.user || i.user || {};
+  if (!i.guild_id) return json({ type: 4, data: { content: "Les couleurs, ça marche seulement sur un serveur.", flags: 64 } });
+  if (id === "col:back") return json({ type: 7, data: familyMenu() });
+  if (id === "col:fam") return json({ type: 7, data: shadeMenu(Number(i.data.values?.[0] || 0)) });
+  const [, act, f, s] = id.split(":");
+  ctx.waitUntil((async () => {
+    const msg = await setColor(env, i.guild_id, user.id, i.member?.roles, Number(f || 0), act === "off" ? null : Number(s));
+    await editOriginal(env, i.token, { content: msg, components: [] });
+  })());
+  return json({ type: 6 });
 }
 
 const COMMAND = [{
   name: "amano", type: 1, description: "Pose une question à Amano : frame data, persos, combos, lexique, tier lists…",
   options: [{ type: 3, name: "question", description: "Ex. : frame data du 5MP de Ryu sur SF6", required: false, max_length: 300 }],
   integration_types: [0], contexts: [0, 1],
+}, {
+  name: "couleur", type: 1, description: "Choisis la couleur de ton pseudo (8 couleurs, 4 nuances chacune)",
+  integration_types: [0], contexts: [0],
 }];
 
 async function setupCommand(env) {
@@ -787,11 +1015,15 @@ async function setupCommand(env) {
   let ok = 0;
   for (const g of guilds.slice(0, 20)) {          // commande par serveur : visible immédiatement
     const r = await api(`/applications/${env.DISCORD_APP_ID}/guilds/${g.id}/commands`, "PUT", COMMAND);
-    lines.push(r.ok ? `✅ /amano installé sur « ${g.name} »` : `❌ « ${g.name} » : refusé (${r.status}) ${r.status === 403 ? "— réinvite Amano avec « applications.commands » coché" : (await r.text()).slice(0, 150)}`);
+    lines.push(r.ok ? `✅ /amano et /couleur installés sur « ${g.name} »` : `❌ « ${g.name} » : refusé (${r.status}) ${r.status === 403 ? "— réinvite Amano avec « applications.commands » coché" : (await r.text()).slice(0, 150)}`);
     if (r.ok) ok++;
   }
   if (ok) await api(`/applications/${env.DISCORD_APP_ID}/commands`, "PUT", []);   // évite un doublon avec la commande globale
-  lines.push("", ok ? "Tape / dans un salon du serveur : /amano doit apparaître tout de suite. Sinon, quitte et rouvre Discord. (ﾉ◕ヮ◕)ﾉ*:･ﾟ✧" : "Aucune installation n'a réussi : voir les messages ci-dessus.");
+  for (const g of guilds.slice(0, 3)) {           // rôles de couleur (32 rôles : quelques serveurs par passage)
+    const got = await ensureColorRoles(env, g.id, true);
+    lines.push(got.error ? `❌ couleurs sur « ${g.name} » : ${got.error}` : `🎨 couleurs prêtes sur « ${g.name} » (${got.created} rôle(s) créé(s), ${COLOR_NAMES.length} au total)`);
+  }
+  lines.push("", ok ? "Tape / dans un salon du serveur : /amano doit apparaître tout de suite. Sinon, quitte et rouvre Discord." : "Aucune installation n'a réussi : voir les messages ci-dessus.");
   return text(lines.join("\n"));
 }
 
@@ -868,7 +1100,7 @@ export class AmanoGateway {
     this.send(2, {
       token: String(this.env.DISCORD_TOKEN).trim(), intents: words ? INTENTS_WORDS : 0,
       properties: { os: "linux", browser: "amano", device: "amano" },
-      presence: { status: "online", afk: false, since: null, activities: [{ name: "/amano · ta question ✧", type: 0 }] },
+      presence: { status: "online", afk: false, since: null, activities: [{ name: "/amano · ta question", type: 0 }] },
     });
   }
   async onMessage(raw) {
@@ -909,6 +1141,13 @@ export class AmanoGateway {
     const q = m.content.replace(new RegExp(TRIGGER.source, "gi"), " ").replace(new RegExp(`<@!?${this.botId}>`, "g"), " ").replace(/^[\s,:;!?.\-]+|[\s,:;!?.\-]+$/g, "");
     const api = (path, body) => fetch("https://discord.com/api/v10" + path, { method: "POST", headers: { "content-type": "application/json", authorization: `Bot ${String(this.env.DISCORD_TOKEN).trim()}` }, body: JSON.stringify(body || {}) });
     await api(`/channels/${m.channel_id}/typing`);
+    const col = m.guild_id ? colorRequest(q) : null;
+    if (col) {
+      const roles = m.member?.roles || [];
+      const content = await colorText(this.env, m.guild_id, uid, roles, col);
+      await api(`/channels/${m.channel_id}/messages`, { content, allowed_mentions: { parse: [] }, message_reference: { message_id: m.id, fail_if_not_exists: false } });
+      return;
+    }
     const base = this.env.DATA_URL || (this.env.SITE_URL || DEFAULT_SITE) + "worker/data/";
     const key = `${m.channel_id}:${uid}`;
     let r;
@@ -947,13 +1186,18 @@ export default {
       ctx.waitUntil(work(env, i, question));
       return json({ type: 5 });                                                       // « Amano réfléchit… »
     }
+    if (i.type === 2 && i.data?.name === "couleur") {                                  // /couleur
+      if (!i.guild_id) return json({ type: 4, data: { content: "Les couleurs, ça marche seulement sur un serveur.", flags: 64 } });
+      return json({ type: 4, data: familyMenu() });
+    }
+    if (i.type === 3 && String(i.data?.custom_id).startsWith("col:")) return colorComponent(env, i, ctx);
     if (i.type === 3 && String(i.data?.custom_id).startsWith("pick:")) {               // choix dans un menu
       const owner = i.data.custom_id.slice(5), who = (i.member?.user || i.user || {}).id;
       if (who !== owner) return json({ type: 4, data: { content: fill(pickRand(LOCKED)), flags: 64 } });
       ctx.waitUntil(work(env, i, i.data.values?.[0] || ""));
       return json({ type: 6 });                                                       // mise à jour du message existant
     }
-    return json({ type: 4, data: { content: "Amano ne connaît pas cette commande~", flags: 64 } });
+    return json({ type: 4, data: { content: "Je connais pas cette commande.", flags: 64 } });
   },
   async scheduled(event, env, ctx) {                 // déclencheur cron (chaque minute) : garde la présence allumée
     const gw = gateway(env);
@@ -962,4 +1206,4 @@ export default {
 };
 
 // pour les tests (node) — ignoré par Cloudflare
-export { buildBrain, answer, respond, smalltalk, decorate, toMessage, verify, norm, ratio, closeMatches, loadCore };
+export { buildBrain, answer, respond, smalltalk, decorate, toMessage, verify, norm, ratio, closeMatches, loadCore, frenchify, colorRequest, ensureColorRoles, setColor, COLORS, familyMenu, shadeMenu };
